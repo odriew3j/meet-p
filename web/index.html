@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Meet-P</title>
+<style>
+body{margin:0;font:14px system-ui;background:#111;color:#eee}
+#login,#app{max-width:1100px;margin:20px auto;padding:0 12px}
+#app{display:none;grid-template-columns:1fr 280px;gap:12px}
+#grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;align-content:start}
+.tile{position:relative;background:#222;aspect-ratio:4/3;border-radius:8px;overflow:hidden}
+.tile img,.tile video{width:100%;height:100%;object-fit:cover}
+.tile .av{position:absolute;inset:0;display:grid;place-items:center;font-size:48px;background:#333}
+.tile .nm{position:absolute;left:6px;bottom:6px;background:#000a;padding:2px 6px;border-radius:4px}
+.tile.big{grid-column:1/-1}.tile.big img,.tile.big video{object-fit:contain}
+#chat{display:flex;flex-direction:column;height:70vh}#log{flex:1;overflow:auto;background:#1b1b1b;padding:6px}
+input,button{padding:8px;margin:2px;border-radius:6px;border:0}
+</style></head><body>
+<div id="login"><h2>Meet-P</h2>
+<input id="name" placeholder="Display name"><input id="room" placeholder="Room code (empty = new)">
+<button id="join">Join</button><p id="err" style="color:#f77"></p></div>
+<div id="app"><div><div id="grid"></div>
+<button id="mic">Mic</button><button id="cam">Camera</button><button id="share">Share screen</button><button id="leave">Leave</button>
+<span id="code"></span></div>
+<div id="chat"><div id="log"></div><input id="msg" placeholder="Message, Enter to send"></div></div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16)).join("");
+const RATE = 16000, tiles = new Map(), nextPlay = new Map();
+let ws, me, roomCode = "", joined = false, quitting = false, retry = 0;
+let mic = false, cam = false, stream = null, actx = null, display = null;
+const video = document.createElement("video"); video.muted = true; video.playsInline = true;
+const canvas = document.createElement("canvas"); canvas.width = 320; canvas.height = 240;
+
+// Tile = avatar + image + label; avatar shows when camera is off or unavailable (F3.3).
+function tile(name) {
+  if (tiles.has(name)) return tiles.get(name);
+  const el = document.createElement("div"); el.className = "tile";
+  const av = document.createElement("div"); av.className = "av"; av.textContent = name[0].toUpperCase();
+  const img = name === me ? video : new Image();
+  const nm = document.createElement("div"); nm.className = "nm"; nm.textContent = name;
+  el.append(av, img, nm); $("grid").append(el);
+  const t = {el, av, img, nm, mic: true, cam: true, sharing: false}; tiles.set(name, t); return t;
+}
+function paint(name) { // textContent only: no HTML injection (F5.3).
+  const t = tile(name); t.av.style.display = t.cam || t.sharing ? "none" : "grid";
+  t.el.classList.toggle("big", t.sharing);
+  t.nm.textContent = name + (t.mic ? "" : " (muted)") + (t.sharing ? " (sharing)" : "");
+}
+function setSharer(name) { for (const [n, t] of tiles) { t.sharing = n === name; paint(n); } }
+function logLine(text) {
+  const p = document.createElement("div"); p.textContent = text; $("log").append(p);
+}
+// Screen share: swaps the frame source; stopping (button or OS control) returns to camera (F6.2).
+async function toggleShare() {
+  if (display) return stopShare(true);
+  try { display = await navigator.mediaDevices.getDisplayMedia({video: true}); } catch (e) { return; }
+  video.srcObject = display; video.play();
+  display.getVideoTracks()[0].onended = () => stopShare(true);
+  ws.send(JSON.stringify({type: "share_start"}));
+}
+function stopShare(notify) {
+  if (!display) return;
+  display.getTracks().forEach(t => t.stop()); display = null;
+  video.srcObject = stream; if (stream) video.play();
+  if (notify && ws.readyState === 1) ws.send(JSON.stringify({type: "share_stop"}));
+}
+function connect() {
+  ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`); ws.binaryType = "arraybuffer";
+  ws.onopen = () => ws.send(JSON.stringify({type: "join", name: me, room: roomCode, token}));
+  ws.onmessage = e => typeof e.data === "string" ? onText(JSON.parse(e.data)) : onMedia(new Uint8Array(e.data));
+  ws.onclose = () => { // Auto reconnect with exponential backoff (F7.3).
+    if (quitting) return;
+    if (!joined) return;
+    setTimeout(connect, Math.min(1000 * 2 ** retry++, 15000));
+  };
+}
+function onText(m) {
+  if (m.type === "joined") {
+    retry = 0; joined = true; roomCode = m.room; $("code").textContent = " Room: " + m.room;
+    $("login").style.display = "none"; $("app").style.display = "grid";
+    const keep = new Set(m.members);
+    for (const [n, t] of tiles) if (!keep.has(n)) { t.el.remove(); tiles.delete(n); }
+    m.members.forEach(n => { const t = tile(n); [t.mic, t.cam] = m.states[n] || [true, true]; paint(n); });
+    setSharer(m.sharer); sendState();
+  } else if (m.type === "member_joined") { paint(m.name); sendState(); }
+  else if (m.type === "member_left") { tiles.get(m.name)?.el.remove(); tiles.delete(m.name); }
+  else if (m.type === "share") { setSharer(m.name); if (m.name !== me) stopShare(false); }
+  else if (m.type === "state") { const t = tile(m.name); t.mic = m.mic; t.cam = m.cam; paint(m.name); }
+  else if (m.type === "chat") {
+    const p = document.createElement("div");
+    p.textContent = `[${new Date(m.ts * 1000).toLocaleTimeString()}] ${m.sender}: ${m.text}`;
+    $("log").append(p); $("log").scrollTop = 1e9;
+  } else if (m.type === "error") {
+    if (!joined) $("err").textContent = m.detail;
+    else { logLine("! " + m.detail); if (m.code === "share_busy") stopShare(false); }
+  }
+}
+// Incoming media frame: [kind][nameLen][name][payload]
+function onMedia(b) {
+  const name = new TextDecoder().decode(b.subarray(2, 2 + b[1])), body = b.subarray(2 + b[1]);
+  if (!tiles.has(name)) return;
+  if (b[0] === 1) {
+    const t = tiles.get(name), url = URL.createObjectURL(new Blob([body], {type: "image/jpeg"}));
+    const old = t.img.src; t.img.src = url; if (old) URL.revokeObjectURL(old);
+  } else if (actx) {
+    const pcm = new Int16Array(body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength));
+    const buf = actx.createBuffer(1, pcm.length, RATE);
+    buf.copyToChannel(Float32Array.from(pcm, v => v / 32768), 0);
+    const src = actx.createBufferSource(); src.buffer = buf; src.connect(actx.destination);
+    const at = Math.max(actx.currentTime + 0.1, nextPlay.get(name) || 0);
+    src.start(at); nextPlay.set(name, at + buf.duration);
+  }
+}
+function sendState() { if (ws.readyState === 1) ws.send(JSON.stringify({type: "state", mic, cam})); }
+function sendMedia(kind, payload) {
+  if (ws.readyState !== 1) return;
+  const out = new Uint8Array(1 + payload.byteLength); out[0] = kind; out.set(new Uint8Array(payload), 1);
+  ws.send(out);
+}
+async function startMedia() {
+  // Degrade gracefully: audio+video, then audio only, then video only, then nothing (F3.3).
+  for (const c of [{audio: true, video: {width: 320, height: 240}}, {audio: true}, {video: true}]) {
+    try { stream = await navigator.mediaDevices.getUserMedia(c); break; } catch (e) {}
+  }
+  if (!stream) return;
+  mic = stream.getAudioTracks().length > 0; cam = stream.getVideoTracks().length > 0;
+  video.srcObject = stream; video.play();
+  if (mic) {
+    const src = actx.createMediaStreamSource(stream), node = actx.createScriptProcessor(4096, 1, 1);
+    node.onaudioprocess = e => {
+      if (!mic) return;
+      const f = e.inputBuffer.getChannelData(0), pcm = new Int16Array(f.length);
+      for (let i = 0; i < f.length; i++) pcm[i] = Math.max(-1, Math.min(1, f[i])) * 32767;
+      sendMedia(2, pcm.buffer);
+    };
+    const mute = actx.createGain(); mute.gain.value = 0; // Keeps the node alive, no echo.
+    src.connect(node); node.connect(mute); mute.connect(actx.destination);
+  }
+  setInterval(() => { // ~10 fps JPEG frames.
+    if (!cam && !display) return;
+    const w = display ? 640 : 320, h = display ? 360 : 240;
+    if (canvas.width !== w) { canvas.width = w; canvas.height = h; }
+    canvas.getContext("2d").drawImage(video, 0, 0, w, h);
+    canvas.toBlob(async b => b && sendMedia(1, await b.arrayBuffer()), "image/jpeg", 0.5);
+  }, 100);
+}
+function toggle(kind) {
+  const tracks = kind === "mic" ? stream?.getAudioTracks() : stream?.getVideoTracks();
+  if (!tracks?.length) return;
+  const on = kind === "mic" ? (mic = !mic) : (cam = !cam);
+  tracks.forEach(t => t.enabled = on);
+  const t = tile(me); t.mic = mic; t.cam = cam; paint(me); sendState();
+}
+$("join").onclick = async () => {
+  me = $("name").value.trim(); roomCode = $("room").value; if (!me) return;
+  actx = new AudioContext({sampleRate: RATE}); await actx.resume();
+  tile(me); await startMedia(); connect();
+};
+$("mic").onclick = () => toggle("mic");
+$("cam").onclick = () => toggle("cam");
+$("share").onclick = toggleShare;
+$("leave").onclick = () => { // Clean exit releases devices (F7.1).
+  quitting = true; ws.send(JSON.stringify({type: "leave"}));
+  stream?.getTracks().forEach(t => t.stop()); actx.close(); location.reload();
+};
+$("msg").onkeydown = e => {
+  if (e.key === "Enter" && e.target.value.trim()) { ws.send(JSON.stringify({type: "chat", text: e.target.value})); e.target.value = ""; }
+};
+</script></body></html>

@@ -1,0 +1,3 @@
+meet.example.com {
+	reverse_proxy meetp:8765
+}
