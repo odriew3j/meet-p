@@ -1,2 +1,2 @@
-websockets>=14,<16
+websockets>=17.4,<18
 pytest>=8
