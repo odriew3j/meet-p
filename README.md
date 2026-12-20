@@ -1,5 +1,9 @@
 # Meet-P
 
+[![CI](https://github.com/odriew3j/meet-p/actions/workflows/ci.yml/badge.svg)](https://github.com/odriew3j/meet-p/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/odriew3j/meet-p/actions/workflows/codeql.yml/badge.svg)](https://github.com/odriew3j/meet-p/actions/workflows/codeql.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
 Client-server online meeting system for a Computer Networks course. Phase 1 (protocol and signaling core) is implemented: rooms, presence, chat, heartbeat, reconnect.
 
 ## Run
