@@ -18,7 +18,7 @@ input,button{padding:8px;margin:2px;border-radius:6px;border:0}
 <input id="name" placeholder="Display name"><input id="room" placeholder="Room code (empty = new)">
 <button id="join">Join</button><p id="err" style="color:#f77"></p></div>
 <div id="app"><div><div id="grid"></div>
-<button id="mic">Mic</button><button id="cam">Camera</button><button id="share">Share screen</button><button id="leave">Leave</button>
+<button id="mic">Mic</button><button id="cam">Camera</button><button id="share">Share screen</button><button id="leave">Leave</button><button id="copy">Copy invite link</button>
 <span id="code"></span></div>
 <div id="chat"><div id="log"></div><input id="msg" placeholder="Message, Enter to send"></div></div>
 <script>
@@ -27,7 +27,7 @@ const $ = id => document.getElementById(id);
 const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16)).join("");
 const RATE = 16000, tiles = new Map(), nextPlay = new Map();
 let ws, me, roomCode = "", joined = false, quitting = false, retry = 0;
-let mic = false, cam = false, stream = null, actx = null, display = null;
+let mic = false, cam = false, stream = null, actx = null, display = null, started = false;
 const video = document.createElement("video"); video.muted = true; video.playsInline = true;
 const canvas = document.createElement("canvas"); canvas.width = 320; canvas.height = 240;
 
@@ -153,8 +153,19 @@ function toggle(kind) {
 }
 $("join").onclick = async () => {
   me = $("name").value.trim(); roomCode = $("room").value; if (!me) return;
-  actx = new AudioContext({sampleRate: RATE}); await actx.resume();
-  tile(me); await startMedia(); connect();
+  $("err").textContent = "";
+  if (!started) { // A rejected join can be retried without restarting devices.
+    started = true;
+    actx = new AudioContext({sampleRate: RATE}); await actx.resume();
+    tile(me); await startMedia();
+  }
+  connect();
+};
+$("room").value = new URLSearchParams(location.search).get("room") || ""; // Invite link (F1.2)
+$("copy").onclick = async () => {
+  const link = `${location.origin}/?room=${roomCode}`;
+  try { await navigator.clipboard.writeText(link); logLine("Invite link copied: " + link); }
+  catch (e) { logLine("Invite link: " + link); }
 };
 $("mic").onclick = () => toggle("mic");
 $("cam").onclick = () => toggle("cam");
