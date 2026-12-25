@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <!-- Matches exact corner pixel #0C1421 sampled from ic_meetp_foreground.jpg -->
+    <solid android:color="#0C1421" />
+</shape>

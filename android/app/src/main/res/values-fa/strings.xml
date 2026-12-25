@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Meet-P</string>
+    <string name="join_hero_content_desc">نمای شبکه رله Meet-P</string>
+    <string name="join_subtitle">اتاق‌های گفت‌وگوی زنده روی بستر WebSocket</string>
+    <string name="join_section_title">ورود به اتاق</string>
+    <string name="label_server_url">نشانی سرور</string>
+    <string name="hint_server_url">wss://meet.odview.ir</string>
+    <string name="label_display_name">نام نمایشی</string>
+    <string name="hint_display_name">نام شما (۱ تا ۳۲ نویسه)</string>
+    <string name="label_room_code">کد اتاق</string>
+    <string name="hint_room_code">خالی = ساخت اتاق جدید</string>
+    <string name="action_join">ورود به جلسه</string>
+    <string name="action_joining">در حال اتصال…</string>
+    <string name="action_privacy_policy">سیاست حریم خصوصی</string>
+    <string name="join_footer_note">سازگار با نسخه وب Meet-P · حداکثر ۸ نفر</string>
+    <string name="join_security_wss">امن (wss://)</string>
+    <string name="join_security_ws">رمزنگاری‌نشده (ws://، اشکال‌زدایی)</string>
+
+    <string name="error_empty_name">لطفاً یک نام نمایشی وارد کنید (۱ تا ۳۲ نویسه).</string>
+    <string name="error_invalid_server_url">یک نشانی معتبر ws:// یا wss:// وارد کنید.</string>
+    <string name="error_cleartext_not_allowed">در نسخه انتشار فقط نشانی امن wss:// مجاز است.</string>
+    <string name="error_invalid_room_code">کد اتاق: فقط حروف لاتین و اعداد مجاز است (حداکثر ۳۲).</string>
+    <string name="error_name_taken">این نام قبلاً در این اتاق استفاده شده است.</string>
+    <string name="error_room_full">ظرفیت این اتاق تکمیل است.</string>
+    <string name="error_rate_limited">تعداد پیام‌ها زیاد است؛ کمی صبر کنید.</string>
+    <string name="error_share_busy">%1$s در حال اشتراک صفحه است.</string>
+    <string name="error_connection_failed">اتصال به سرور برقرار نشد. نشانی و اینترنت را بررسی کنید.</string>
+    <string name="error_dismiss">بستن</string>
+
+    <string name="meeting_room_label">اتاق %1$s</string>
+    <string name="meeting_participants_count">%1$d / %2$d</string>
+    <string name="meeting_reconnecting">اتصال مجدد (تلاش %1$d)… %2$d ثانیه دیگر</string>
+    <string name="meeting_reconnecting_now">در حال اتصال مجدد…</string>
+    <string name="meeting_connected_badge">زنده</string>
+    <string name="meeting_badge_you">شما</string>
+    <string name="meeting_badge_muted">بی‌صدا</string>
+    <string name="meeting_badge_sharing">اشتراک صفحه</string>
+    <string name="meeting_badge_local_muted">بی‌صدا شده</string>
+    <string name="meeting_tile_hidden">ویدیو پنهان است</string>
+    <string name="meeting_share_stage_title">%1$s صفحه را به اشتراک گذاشته</string>
+    <string name="meeting_share_stage_subtitle">تصویر صفحه پس از فعال شدن اشتراک اینجا نمایش داده می‌شود</string>
+
+    <string name="cd_copy_room">کپی کد اتاق</string>
+    <string name="cd_share_room">اشتراک لینک دعوت</string>
+    <string name="cd_toggle_mic">قطع یا وصل میکروفون</string>
+    <string name="cd_toggle_cam">قطع یا وصل دوربین</string>
+    <string name="cd_switch_camera">تغییر دوربین جلو یا عقب</string>
+    <string name="cd_toggle_share">اشتراک صفحه</string>
+    <string name="cd_open_chat">باز کردن چت</string>
+    <string name="cd_leave_meeting">خروج از جلسه</string>
+    <string name="cd_participant_options">گزینه‌های شرکت‌کننده</string>
+    <string name="cd_send_message">ارسال پیام</string>
+    <string name="cd_close_chat">بستن چت</string>
+
+    <string name="action_copy_code">کپی کد</string>
+    <string name="action_share_invite">ارسال دعوت</string>
+    <string name="action_mic">میکروفون</string>
+    <string name="action_camera">دوربین</string>
+    <string name="action_flip">چرخش</string>
+    <string name="action_share">اشتراک</string>
+    <string name="action_chat">چت</string>
+    <string name="action_leave">خروج</string>
+    <string name="action_send">ارسال</string>
+    <string name="action_mute_local">بی‌صدا کردن محلی</string>
+    <string name="action_unmute_local">باصدا کردن محلی</string>
+    <string name="action_hide_participant">پنهان کردن محلی</string>
+    <string name="action_show_participant">نمایش شرکت‌کننده</string>
+    <string name="action_report_participant">گزارش شرکت‌کننده</string>
+    <string name="action_cancel">انصراف</string>
+    <string name="action_confirm_leave">خروج از اتاق</string>
+
+    <string name="label_chat_title">چت اتاق</string>
+    <string name="hint_chat_message">پیام به اتاق…</string>
+    <string name="chat_empty_title">هنوز پیامی ارسال نشده</string>
+    <string name="chat_empty_body">پیام‌ها فقط از طریق سرور رله می‌شوند و ذخیره نمی‌شوند.</string>
+    <string name="chat_char_count">%1$d / %2$d</string>
+
+    <string name="toast_room_copied">کد اتاق %1$s کپی شد</string>
+    <string name="toast_phase_media_pending">در مرحله بعدی فعال می‌شود — چت و سیگنالینگ فعال است.</string>
+    <string name="share_invite_text">به اتاق Meet-P من بپیوندید: %1$s</string>
+    <string name="report_email_subject">گزارش Meet-P — اتاق %1$s</string>
+    <string name="report_email_body">شرکت‌کننده گزارش‌شده: %1$s\nکد اتاق: %2$s\n\nتوضیحات:\n</string>
+    <string name="dialog_leave_title">از این جلسه خارج می‌شوید؟</string>
+    <string name="dialog_leave_body">می‌توانید بعداً با همان کد %1$s دوباره وارد شوید.</string>
+    <string name="dialog_hidden_section">%1$d نفر پنهان شده</string>
+    <string name="action_show_all_hidden">نمایش همه</string>
+
+    <string name="perm_mic_title">دسترسی به میکروفون</string>
+    <string name="perm_mic_body">Meet-P فقط زمانی که میکروفون روشن است صدای مونو ۱۶ کیلوهرتز را دریافت می‌کند. صدا به‌صورت زنده از طریق سرور برای اعضای اتاق رله می‌شود و ذخیره نمی‌شود. بدون میکروفون هم می‌توانید وارد شوید و چت کنید.</string>
+    <string name="perm_continue">اجازه دادن</string>
+    <string name="perm_not_now">فعلاً نه</string>
+    <string name="error_mic_permission_denied">دسترسی به میکروفون رد شد — می‌توانید از چت استفاده کنید.</string>
+    <string name="error_mic_unavailable">میکروفون در این دستگاه در دسترس نیست.</string>
+    <string name="cd_audio_route">تغییر خروجی صدا</string>
+    <string name="audio_route_speaker">بلندگو</string>
+    <string name="audio_route_earpiece">گوشی</string>
+    <string name="audio_route_headset">هدست</string>
+    <string name="audio_route_bluetooth">بلوتوث</string>
+</resources>

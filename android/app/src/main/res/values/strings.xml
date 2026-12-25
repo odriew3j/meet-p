@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Meet-P</string>
+    <string name="join_hero_content_desc">Meet-P relay network visual</string>
+    <string name="join_subtitle">Real-time rooms over WebSocket relay</string>
+    <string name="join_section_title">Join a room</string>
+    <string name="label_server_url">Server address</string>
+    <string name="hint_server_url">wss://meet.odview.ir</string>
+    <string name="label_display_name">Display name</string>
+    <string name="hint_display_name">Your name (1–32 chars)</string>
+    <string name="label_room_code">Room code</string>
+    <string name="hint_room_code">Empty creates a new room</string>
+    <string name="action_join">Join meeting</string>
+    <string name="action_joining">Connecting…</string>
+    <string name="action_privacy_policy">Privacy Policy</string>
+    <string name="join_footer_note">Compatible with Meet-P browser rooms · 8 members max</string>
+    <string name="join_security_wss">TLS (wss://)</string>
+    <string name="join_security_ws">Plaintext (ws://, debug)</string>
+
+    <string name="error_empty_name">Please enter a display name (1–32 characters).</string>
+    <string name="error_invalid_server_url">Enter a valid ws:// or wss:// server URL.</string>
+    <string name="error_cleartext_not_allowed">Only secure wss:// servers are allowed in release builds.</string>
+    <string name="error_invalid_room_code">Room code: Latin letters and digits only (up to 32).</string>
+    <string name="error_name_taken">That display name is already used in this room.</string>
+    <string name="error_room_full">This room is full.</string>
+    <string name="error_rate_limited">Slow down — too many messages sent.</string>
+    <string name="error_share_busy">%1$s is already sharing their screen.</string>
+    <string name="error_connection_failed">Unable to reach server. Check the address and connection.</string>
+    <string name="error_dismiss">Dismiss</string>
+
+    <string name="meeting_room_label">Room %1$s</string>
+    <string name="meeting_participants_count">%1$d / %2$d</string>
+    <string name="meeting_reconnecting">Reconnecting (attempt %1$d)… retrying in %2$ds</string>
+    <string name="meeting_reconnecting_now">Reconnecting…</string>
+    <string name="meeting_connected_badge">Live</string>
+    <string name="meeting_badge_you">You</string>
+    <string name="meeting_badge_muted">Muted</string>
+    <string name="meeting_badge_sharing">Sharing</string>
+    <string name="meeting_badge_local_muted">Muted locally</string>
+    <string name="meeting_tile_hidden">Video hidden locally</string>
+    <string name="meeting_share_stage_title">%1$s is sharing</string>
+    <string name="meeting_share_stage_subtitle">Screen frames will appear here once screen share is active</string>
+
+    <string name="cd_copy_room">Copy room code</string>
+    <string name="cd_share_room">Share invite link</string>
+    <string name="cd_toggle_mic">Toggle microphone</string>
+    <string name="cd_toggle_cam">Toggle camera</string>
+    <string name="cd_switch_camera">Switch front or back camera</string>
+    <string name="cd_toggle_share">Share screen</string>
+    <string name="cd_open_chat">Open chat</string>
+    <string name="cd_leave_meeting">Leave meeting</string>
+    <string name="cd_participant_options">Participant options</string>
+    <string name="cd_send_message">Send message</string>
+    <string name="cd_close_chat">Close chat</string>
+
+    <string name="action_copy_code">Copy code</string>
+    <string name="action_share_invite">Share invite</string>
+    <string name="action_mic">Mic</string>
+    <string name="action_camera">Camera</string>
+    <string name="action_flip">Flip</string>
+    <string name="action_share">Share</string>
+    <string name="action_chat">Chat</string>
+    <string name="action_leave">Leave</string>
+    <string name="action_send">Send</string>
+    <string name="action_mute_local">Mute locally</string>
+    <string name="action_unmute_local">Unmute locally</string>
+    <string name="action_hide_participant">Hide locally</string>
+    <string name="action_show_participant">Show participant</string>
+    <string name="action_report_participant">Report participant</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_confirm_leave">Leave room</string>
+
+    <string name="label_chat_title">Room chat</string>
+    <string name="hint_chat_message">Message room…</string>
+    <string name="chat_empty_title">No messages yet</string>
+    <string name="chat_empty_body">Messages are relayed to everyone in the room and never stored on the server.</string>
+    <string name="chat_char_count">%1$d / %2$d</string>
+
+    <string name="toast_room_copied">Room code %1$s copied</string>
+    <string name="toast_phase_media_pending">Coming in the next phase — chat &amp; signaling are active.</string>
+    <string name="share_invite_text">Join my Meet-P room: %1$s</string>
+    <string name="report_email_subject">Meet-P Report — Room %1$s</string>
+    <string name="report_email_body">Reporting participant: %1$s\nRoom code: %2$s\n\nDetails:\n</string>
+    <string name="dialog_leave_title">Leave this meeting?</string>
+    <string name="dialog_leave_body">You can rejoin room %1$s later with the same code.</string>
+    <string name="dialog_hidden_section">%1$d hidden locally</string>
+    <string name="action_show_all_hidden">Show all</string>
+
+    <string name="perm_mic_title">Microphone access</string>
+    <string name="perm_mic_body">Meet-P captures 16 kHz mono voice audio only while your microphone is on. Audio is relayed live through the server to other members in your room and is never stored. You can still join and chat without microphone access.</string>
+    <string name="perm_continue">Allow</string>
+    <string name="perm_not_now">Not now</string>
+    <string name="error_mic_permission_denied">Microphone permission denied — you can continue using chat.</string>
+    <string name="error_mic_unavailable">Microphone is unavailable on this device.</string>
+    <string name="cd_audio_route">Switch audio output</string>
+    <string name="audio_route_speaker">Speaker</string>
+    <string name="audio_route_earpiece">Earpiece</string>
+    <string name="audio_route_headset">Headset</string>
+    <string name="audio_route_bluetooth">Bluetooth</string>
+</resources>

@@ -1,0 +1,169 @@
+package io.github.odriew3j.meetp.ui
+
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dagger.hilt.android.AndroidEntryPoint
+import io.github.odriew3j.meetp.BuildConfig
+import io.github.odriew3j.meetp.R
+import io.github.odriew3j.meetp.domain.model.Screen
+import io.github.odriew3j.meetp.ui.screens.JoinScreen
+import io.github.odriew3j.meetp.ui.screens.MeetingScreen
+import io.github.odriew3j.meetp.ui.theme.MeetPTheme
+
+@AndroidEntryPoint
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: MeetingViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        // Allow opening a room directly from an invite link (?room=CODE).
+        intent?.data?.getQueryParameter("room")?.let { roomFromLink ->
+            viewModel.onRoomCodeChanged(roomFromLink)
+        }
+
+        setContent {
+            MeetPTheme {
+                val state by viewModel.state.collectAsStateWithLifecycle()
+                var showMicRationale by remember { mutableStateOf(false) }
+
+                val micPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission(),
+                ) { granted ->
+                    if (granted) {
+                        viewModel.onEnableMicAfterPermission()
+                    } else {
+                        viewModel.onMicPermissionDenied()
+                    }
+                }
+
+                when (state.screen) {
+                    Screen.JOIN -> JoinScreen(
+                        state = state,
+                        onServerUrlChanged = viewModel::onServerUrlChanged,
+                        onDisplayNameChanged = viewModel::onDisplayNameChanged,
+                        onRoomCodeChanged = viewModel::onRoomCodeChanged,
+                        onJoinClicked = viewModel::onJoinClicked,
+                        onDismissError = viewModel::onClearError,
+                        onOpenPrivacyPolicy = ::openPrivacyPolicy,
+                    )
+
+                    Screen.MEETING -> MeetingScreen(
+                        state = state,
+                        onToggleMic = {
+                            if (state.localMicEnabled) {
+                                viewModel.onToggleMicOff()
+                            } else {
+                                val granted = ContextCompat.checkSelfPermission(
+                                    this,
+                                    Manifest.permission.RECORD_AUDIO,
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (granted) {
+                                    viewModel.onEnableMicAfterPermission()
+                                } else {
+                                    showMicRationale = true
+                                }
+                            }
+                        },
+                        onCycleAudioRoute = viewModel::onCycleAudioRoute,
+                        onToggleCam = viewModel::onToggleCam,
+                        onSwitchCamera = viewModel::onSwitchCamera,
+                        onToggleShare = { /* Wired to MediaProjection in Phase 4 */ },
+                        onOpenChat = { viewModel.onSetChatOpen(true) },
+                        onCloseChat = { viewModel.onSetChatOpen(false) },
+                        onChatDraftChanged = viewModel::onChatDraftChanged,
+                        onSendChat = viewModel::onSendChat,
+                        onCopyRoomCode = ::copyRoomCode,
+                        onShareRoomInvite = ::shareRoomInvite,
+                        onToggleLocalMute = viewModel::onToggleLocalMute,
+                        onToggleLocalHide = viewModel::onToggleLocalHide,
+                        onShowAllHidden = viewModel::onShowAllHidden,
+                        onReportParticipant = { target ->
+                            openReportEmail(target, state.activeRoomCode)
+                        },
+                        onDismissError = viewModel::onClearError,
+                        onConfirmLeave = viewModel::onLeaveClicked,
+                    )
+                }
+
+                if (showMicRationale) {
+                    AlertDialog(
+                        onDismissRequest = { showMicRationale = false },
+                        title = { Text(stringResource(R.string.perm_mic_title)) },
+                        text = { Text(stringResource(R.string.perm_mic_body)) },
+                        dismissButton = {
+                            TextButton(onClick = { showMicRationale = false }) {
+                                Text(stringResource(R.string.perm_not_now))
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    showMicRationale = false
+                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                },
+                            ) {
+                                Text(stringResource(R.string.perm_continue))
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun copyRoomCode(roomCode: String) {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Meet-P room code", roomCode))
+    }
+
+    private fun shareRoomInvite(roomCode: String) {
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, getString(R.string.share_invite_text, roomCode))
+        }
+        startActivity(Intent.createChooser(shareIntent, getString(R.string.action_share_invite)))
+    }
+
+    private fun openPrivacyPolicy() {
+        runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.PRIVACY_POLICY_URL)))
+        }
+    }
+
+    private fun openReportEmail(participantName: String, roomCode: String) {
+        val mailIntent = Intent(Intent.ACTION_SENDTO).apply {
+            data = Uri.parse("mailto:${BuildConfig.SUPPORT_EMAIL}")
+            putExtra(Intent.EXTRA_SUBJECT, getString(R.string.report_email_subject, roomCode))
+            putExtra(
+                Intent.EXTRA_TEXT,
+                getString(R.string.report_email_body, participantName, roomCode),
+            )
+        }
+        runCatching { startActivity(mailIntent) }
+    }
+}
