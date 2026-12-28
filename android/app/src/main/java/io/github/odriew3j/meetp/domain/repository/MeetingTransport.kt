@@ -6,7 +6,7 @@ import io.github.odriew3j.meetp.domain.model.ProtocolErrorCode
 import kotlinx.coroutines.flow.Flow
 
 /**
- * Events delivered by the underlying signaling/media transport.
+ * Signaling events delivered by the underlying transport. Media frames use [MeetingTransport.media].
  */
 sealed interface TransportEvent {
     data object Open : TransportEvent
@@ -23,7 +23,6 @@ sealed interface TransportEvent {
     data class StateChanged(val name: String, val mic: Boolean, val cam: Boolean) : TransportEvent
     data class ShareChanged(val name: String?) : TransportEvent
     data class Error(val code: ProtocolErrorCode, val detail: String) : TransportEvent
-    data class Media(val frame: MediaFrame) : TransportEvent
     data class Closed(val code: Int, val reason: String?) : TransportEvent
     data class Failure(val reason: String?) : TransportEvent
 }
@@ -32,7 +31,11 @@ sealed interface TransportEvent {
  * Abstraction over the single WebSocket connection so tests can substitute a fake socket.
  */
 interface MeetingTransport {
+    /** Control events, delivered in order and never dropped. Intended for a single collector. */
     val events: Flow<TransportEvent>
+
+    /** Incoming media frames. Lossy: the oldest frames are dropped if the collector falls behind. */
+    val media: Flow<MediaFrame>
 
     fun connect(serverUrl: String)
     fun sendJoin(name: String, room: String, token: String): Boolean

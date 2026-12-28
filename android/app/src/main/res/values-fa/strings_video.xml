@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="perm_cam_title">دسترسی به دوربین</string>
+    <string name="perm_cam_body">تا وقتی دوربین روشن است، تصویر شما از طریق سرور جلسه برای افراد همین اتاق فرستاده می‌شود. تصویر ضبط یا ذخیره نمی‌شود.</string>
+</resources>

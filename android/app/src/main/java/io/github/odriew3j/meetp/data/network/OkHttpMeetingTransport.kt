@@ -3,14 +3,17 @@ package io.github.odriew3j.meetp.data.network
 import io.github.odriew3j.meetp.data.protocol.ClientMessage
 import io.github.odriew3j.meetp.data.protocol.MeetPCodec
 import io.github.odriew3j.meetp.data.protocol.ServerMessage
+import io.github.odriew3j.meetp.domain.model.MediaFrame
 import io.github.odriew3j.meetp.domain.model.MediaKind
 import io.github.odriew3j.meetp.domain.model.ProtocolErrorCode
 import io.github.odriew3j.meetp.domain.repository.MeetingTransport
 import io.github.odriew3j.meetp.domain.repository.TransportEvent
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -34,12 +37,16 @@ class OkHttpMeetingTransport @Inject constructor(
     private val codec: MeetPCodec,
 ) : MeetingTransport {
 
-    private val _events = MutableSharedFlow<TransportEvent>(
+    // Unlimited, so joined/member_left are never dropped; control traffic is small.
+    private val _events = Channel<TransportEvent>(Channel.UNLIMITED)
+    override val events: Flow<TransportEvent> = _events.receiveAsFlow()
+
+    private val _media = MutableSharedFlow<MediaFrame>(
         replay = 0,
         extraBufferCapacity = 128,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
-    override val events: Flow<TransportEvent> = _events.asSharedFlow()
+    override val media: Flow<MediaFrame> = _media.asSharedFlow()
 
     @Volatile
     private var activeSocket: WebSocket? = null
@@ -110,7 +117,7 @@ class OkHttpMeetingTransport @Inject constructor(
 
         override fun onOpen(webSocket: WebSocket, response: Response) {
             if (!isCurrent()) return
-            _events.tryEmit(TransportEvent.Open)
+            _events.trySend(TransportEvent.Open)
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
@@ -145,13 +152,13 @@ class OkHttpMeetingTransport @Inject constructor(
                     detail = decoded.detail,
                 )
             }
-            _events.tryEmit(event)
+            _events.trySend(event)
         }
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
             if (!isCurrent()) return
             val frame = codec.decodeBinaryFrame(bytes.toByteArray()) ?: return
-            _events.tryEmit(TransportEvent.Media(frame))
+            _media.tryEmit(frame)
         }
 
         /** OkHttp reports [onClosed] only after we answer the server's close frame. */
@@ -162,13 +169,13 @@ class OkHttpMeetingTransport @Inject constructor(
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
             if (!isCurrent()) return
             activeSocket = null
-            _events.tryEmit(TransportEvent.Closed(code, reason.ifBlank { null }))
+            _events.trySend(TransportEvent.Closed(code, reason.ifBlank { null }))
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             if (!isCurrent()) return
             activeSocket = null
-            _events.tryEmit(TransportEvent.Failure(t.localizedMessage ?: t.javaClass.simpleName))
+            _events.trySend(TransportEvent.Failure(t.localizedMessage ?: t.javaClass.simpleName))
         }
     }
 

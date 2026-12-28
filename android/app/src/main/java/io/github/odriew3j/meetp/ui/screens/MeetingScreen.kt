@@ -1,6 +1,10 @@
 package io.github.odriew3j.meetp.ui.screens
 
+import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -111,6 +115,7 @@ fun MeetingScreen(
     onDismissError: () -> Unit,
     onConfirmLeave: () -> Unit,
     modifier: Modifier = Modifier,
+    videoFrames: Map<String, Bitmap> = emptyMap(),
 ) {
     var showLeaveDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -148,14 +153,8 @@ fun MeetingScreen(
                 isSharing = state.isLocalSharing,
                 unreadCount = state.unreadChatCount,
                 onToggleMic = onToggleMic,
-                onToggleCam = {
-                    onToggleCam()
-                    scope.launch { snackbarHostState.showSnackbar(phasePendingMsg) }
-                },
-                onSwitchCamera = {
-                    onSwitchCamera()
-                    scope.launch { snackbarHostState.showSnackbar(phasePendingMsg) }
-                },
+                onToggleCam = onToggleCam,
+                onSwitchCamera = onSwitchCamera,
                 onToggleShare = {
                     onToggleShare()
                     scope.launch { snackbarHostState.showSnackbar(phasePendingMsg) }
@@ -231,8 +230,17 @@ fun MeetingScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(16f / 9f)
-                            .padding(20.dp),
+                            .padding(if (videoFrames[state.sharerName] == null) 20.dp else 0.dp),
                     ) {
+                        val shared = videoFrames[state.sharerName]
+                        if (shared != null && state.sharerName != state.displayName) {
+                            Image(
+                                bitmap = shared.asImageBitmap(),
+                                contentDescription = stringResource(R.string.meeting_share_stage_title, state.sharerName),
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ScreenShare,
                             contentDescription = null,
@@ -248,6 +256,7 @@ fun MeetingScreen(
                             text = stringResource(R.string.meeting_share_stage_subtitle),
                             style = MaterialTheme.typography.bodySmall,
                         )
+                        }
                     }
                 }
             }
@@ -276,6 +285,7 @@ fun MeetingScreen(
                     items(items = visible, key = { it.name }) { participant ->
                         ParticipantTile(
                             participant = participant,
+                            frame = videoFrames[participant.name],
                             onToggleLocalMute = { onToggleLocalMute(participant.name) },
                             onToggleLocalHide = { onToggleLocalHide(participant.name) },
                             onReport = { onReportParticipant(participant.name) },
@@ -429,6 +439,7 @@ private fun MeetingTopBar(
 @Composable
 private fun ParticipantTile(
     participant: Participant,
+    frame: Bitmap?,
     onToggleLocalMute: () -> Unit,
     onToggleLocalHide: () -> Unit,
     onReport: () -> Unit,
@@ -449,13 +460,22 @@ private fun ParticipantTile(
             .testTag("participant_tile_${participant.name}"),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            InitialAvatar(
-                name = participant.name,
-                size = 68.dp,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(bottom = 16.dp),
-            )
+            if (frame != null && participant.camEnabled) {
+                Image(
+                    bitmap = frame.asImageBitmap(),
+                    contentDescription = participant.name,
+                    contentScale = if (participant.isSharing) ContentScale.Fit else ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                InitialAvatar(
+                    name = participant.name,
+                    size = 68.dp,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(bottom = 16.dp),
+                )
+            }
 
             // Remote participant moderation menu (client-side safety controls)
             if (!participant.isSelf) {

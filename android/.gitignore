@@ -5,3 +5,13 @@ __pycache__/
 *.pcap
 .env
 *.pem
+
+# Android build output and signing secrets
+.gradle/
+build/
+.idea/
+*.iml
+local.properties
+keystore.properties
+*.jks
+*.keystore

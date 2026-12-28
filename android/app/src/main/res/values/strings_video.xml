@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="perm_cam_title">Camera access</string>
+    <string name="perm_cam_body">While your camera is on, Meet-P sends your video to the other people in this room through the meeting server. It is not recorded or stored.</string>
+</resources>

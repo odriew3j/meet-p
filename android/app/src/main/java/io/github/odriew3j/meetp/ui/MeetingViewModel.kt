@@ -1,5 +1,7 @@
 package io.github.odriew3j.meetp.ui
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -23,7 +25,10 @@ import io.github.odriew3j.meetp.media.audio.AudioCaptureEngine
 import io.github.odriew3j.meetp.media.audio.AudioConstants
 import io.github.odriew3j.meetp.media.audio.AudioPlaybackEngine
 import io.github.odriew3j.meetp.media.audio.AudioRoutingController
+import io.github.odriew3j.meetp.media.video.CameraVideoEngine
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -47,7 +52,12 @@ class MeetingViewModel @Inject constructor(
     private val audioCapture: AudioCaptureEngine,
     private val audioPlayback: AudioPlaybackEngine,
     private val audioRouting: AudioRoutingController,
+    private val camera: CameraVideoEngine,
 ) : ViewModel() {
+
+    /** Latest video frame per participant, including the local preview. */
+    private val _videoFrames = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
+    val videoFrames: StateFlow<Map<String, Bitmap>> = _videoFrames.asStateFlow()
 
     private val backoff = ReconnectBackoff(initialDelayMs = 1_000L, maxDelayMs = 15_000L)
     private val reducer = MeetingReducer(backoff)
@@ -67,6 +77,8 @@ class MeetingViewModel @Inject constructor(
     init {
         loadSavedPrefs()
         observeTransport()
+        observeMedia()
+        observeVideo()
         observeNetworkChanges()
         observeAudioRoute()
     }
@@ -125,6 +137,7 @@ class MeetingViewModel @Inject constructor(
                     is TransportEvent.MemberJoined -> dispatch(MeetingAction.SocketMemberJoined(event.name))
                     is TransportEvent.MemberLeft -> {
                         audioPlayback.removeSender(event.name)
+                        _videoFrames.update { it - event.name }
                         dispatch(MeetingAction.SocketMemberLeft(event.name))
                     }
                     is TransportEvent.Chat -> dispatch(
@@ -143,19 +156,67 @@ class MeetingViewModel @Inject constructor(
                     is TransportEvent.Error -> dispatch(MeetingAction.SocketErrorReceived(event.code, event.detail))
                     is TransportEvent.Closed -> dispatch(MeetingAction.SocketDisconnected(event.reason))
                     is TransportEvent.Failure -> dispatch(MeetingAction.SocketDisconnected(event.reason))
-                    is TransportEvent.Media -> {
-                        if (event.frame.kind == MediaKind.AUDIO_PCM) {
-                            val locallyMuted = _state.value.participants
-                                .firstOrNull { it.name == event.frame.sender }
-                                ?.isLocallyMuted ?: false
-                            if (!locallyMuted) {
-                                audioPlayback.enqueue(event.frame.sender, event.frame.payload)
-                            }
-                        }
+                }
+            }
+        }
+    }
+
+    private fun observeMedia() {
+        viewModelScope.launch {
+            transport.media.collect { frame ->
+                if (frame.kind == MediaKind.AUDIO_PCM) {
+                    // Media is not ordered with control events: ignore senders not in the room,
+                    // so a late frame cannot recreate the track of someone who already left.
+                    val sender = _state.value.participants.firstOrNull { it.name == frame.sender }
+                    if (sender != null && !sender.isLocallyMuted) {
+                        audioPlayback.enqueue(frame.sender, frame.payload)
                     }
                 }
             }
         }
+    }
+
+    /** Separate collector so JPEG decoding never delays audio. */
+    private fun observeVideo() {
+        viewModelScope.launch {
+            transport.media.collect { frame ->
+                if (frame.kind != MediaKind.VIDEO_JPEG) return@collect
+                val bitmap = withContext(Dispatchers.Default) {
+                    BitmapFactory.decodeByteArray(frame.payload, 0, frame.payload.size)
+                } ?: return@collect
+                val present = _state.value.participants.any { it.name == frame.sender && !it.isSelf }
+                if (present) _videoFrames.update { it + (frame.sender to bitmap) }
+            }
+        }
+    }
+
+    fun onEnableCamera() {
+        if (!_state.value.localCamEnabled) dispatch(MeetingAction.ToggleCam)
+        startCamera()
+    }
+
+    fun onDisableCamera() {
+        camera.stop()
+        if (_state.value.localCamEnabled) dispatch(MeetingAction.ToggleCam)
+    }
+
+    private fun startCamera() {
+        camera.start(
+            front = _state.value.isFrontCamera,
+            onFrame = { jpeg, preview ->
+                val s = _state.value
+                if (s.localCamEnabled) {
+                    _videoFrames.update { it + (s.displayName to preview) }
+                    // Skip rather than queue when TCP is slow, so audio and video stay live.
+                    if (s.connectionPhase == ConnectionPhase.Connected && !s.isLocalSharing &&
+                        transport.queueSizeBytes() <= AudioConstants.MAX_WS_QUEUE_BYTES
+                    ) {
+                        transport.sendMedia(MediaKind.VIDEO_JPEG, jpeg)
+                    }
+                }
+            },
+            onError = { onDisableCamera() },
+        )
     }
 
     private fun observeNetworkChanges() {
@@ -269,8 +330,11 @@ class MeetingViewModel @Inject constructor(
         audioRouting.cycleRoute()
     }
 
-    fun onToggleCam() = dispatch(MeetingAction.ToggleCam)
-    fun onSwitchCamera() = dispatch(MeetingAction.SwitchCamera)
+    fun onSwitchCamera() {
+        dispatch(MeetingAction.SwitchCamera)
+        if (_state.value.localCamEnabled) startCamera()
+    }
+
     fun onToggleLocalMute(name: String) {
         dispatch(MeetingAction.ToggleLocalMute(name))
         val muted = _state.value.participants.firstOrNull { it.name == name }?.isLocallyMuted ?: false
@@ -381,6 +445,8 @@ class MeetingViewModel @Inject constructor(
         audioCapture.stop()
         audioPlayback.releaseAll()
         audioRouting.release()
+        camera.stop()
+        _videoFrames.value = emptyMap()
     }
 
     private fun generateSessionToken(): String {

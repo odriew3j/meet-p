@@ -50,6 +50,13 @@ class MainActivity : ComponentActivity() {
             MeetPTheme {
                 val state by viewModel.state.collectAsStateWithLifecycle()
                 var showMicRationale by remember { mutableStateOf(false) }
+                val videoFrames by viewModel.videoFrames.collectAsStateWithLifecycle()
+                var showCamRationale by remember { mutableStateOf(false) }
+                val camPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission(),
+                ) { granted ->
+                    if (granted) viewModel.onEnableCamera()
+                }
 
                 val micPermissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission(),
@@ -74,6 +81,7 @@ class MainActivity : ComponentActivity() {
 
                     Screen.MEETING -> MeetingScreen(
                         state = state,
+                        videoFrames = videoFrames,
                         onToggleMic = {
                             if (state.localMicEnabled) {
                                 viewModel.onToggleMicOff()
@@ -90,7 +98,17 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onCycleAudioRoute = viewModel::onCycleAudioRoute,
-                        onToggleCam = viewModel::onToggleCam,
+                        onToggleCam = {
+                            if (state.localCamEnabled) {
+                                viewModel.onDisableCamera()
+                            } else if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                                == PackageManager.PERMISSION_GRANTED
+                            ) {
+                                viewModel.onEnableCamera()
+                            } else {
+                                showCamRationale = true
+                            }
+                        },
                         onSwitchCamera = viewModel::onSwitchCamera,
                         onToggleShare = { /* Wired to MediaProjection in Phase 4 */ },
                         onOpenChat = { viewModel.onSetChatOpen(true) },
@@ -107,6 +125,29 @@ class MainActivity : ComponentActivity() {
                         },
                         onDismissError = viewModel::onClearError,
                         onConfirmLeave = viewModel::onLeaveClicked,
+                    )
+                }
+
+                if (showCamRationale) {
+                    AlertDialog(
+                        onDismissRequest = { showCamRationale = false },
+                        title = { Text(stringResource(R.string.perm_cam_title)) },
+                        text = { Text(stringResource(R.string.perm_cam_body)) },
+                        dismissButton = {
+                            TextButton(onClick = { showCamRationale = false }) {
+                                Text(stringResource(R.string.perm_not_now))
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    showCamRationale = false
+                                    camPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                },
+                            ) {
+                                Text(stringResource(R.string.perm_continue))
+                            }
+                        },
                     )
                 }
 
