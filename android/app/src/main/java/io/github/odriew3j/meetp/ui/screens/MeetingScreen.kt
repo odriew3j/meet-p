@@ -121,7 +121,6 @@ fun MeetingScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val copiedTemplate = stringResource(R.string.toast_room_copied, state.activeRoomCode)
-    val phasePendingMsg = stringResource(R.string.toast_phase_media_pending)
 
     BackHandler(enabled = !state.isChatOpen) {
         showLeaveDialog = true
@@ -155,10 +154,7 @@ fun MeetingScreen(
                 onToggleMic = onToggleMic,
                 onToggleCam = onToggleCam,
                 onSwitchCamera = onSwitchCamera,
-                onToggleShare = {
-                    onToggleShare()
-                    scope.launch { snackbarHostState.showSnackbar(phasePendingMsg) }
-                },
+                onToggleShare = onToggleShare,
                 onOpenChat = onOpenChat,
                 onLeaveClicked = { showLeaveDialog = true },
             )

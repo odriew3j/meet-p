@@ -1,5 +1,6 @@
 package io.github.odriew3j.meetp.ui
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.lifecycle.ViewModel
@@ -25,7 +26,9 @@ import io.github.odriew3j.meetp.media.audio.AudioCaptureEngine
 import io.github.odriew3j.meetp.media.audio.AudioConstants
 import io.github.odriew3j.meetp.media.audio.AudioPlaybackEngine
 import io.github.odriew3j.meetp.media.audio.AudioRoutingController
+import io.github.odriew3j.meetp.media.video.CallServiceController
 import io.github.odriew3j.meetp.media.video.CameraVideoEngine
+import io.github.odriew3j.meetp.media.video.ScreenShareEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
@@ -53,6 +56,8 @@ class MeetingViewModel @Inject constructor(
     private val audioPlayback: AudioPlaybackEngine,
     private val audioRouting: AudioRoutingController,
     private val camera: CameraVideoEngine,
+    private val screenShare: ScreenShareEngine,
+    private val callService: CallServiceController,
 ) : ViewModel() {
 
     /** Latest video frame per participant, including the local preview. */
@@ -154,8 +159,14 @@ class MeetingViewModel @Inject constructor(
 
                     is TransportEvent.ShareChanged -> dispatch(MeetingAction.SocketShareChanged(event.name))
                     is TransportEvent.Error -> dispatch(MeetingAction.SocketErrorReceived(event.code, event.detail))
-                    is TransportEvent.Closed -> dispatch(MeetingAction.SocketDisconnected(event.reason))
-                    is TransportEvent.Failure -> dispatch(MeetingAction.SocketDisconnected(event.reason))
+                    is TransportEvent.Closed -> {
+                        endScreenCapture()
+                        dispatch(MeetingAction.SocketDisconnected(event.reason))
+                    }
+                    is TransportEvent.Failure -> {
+                        endScreenCapture()
+                        dispatch(MeetingAction.SocketDisconnected(event.reason))
+                    }
                 }
             }
         }
@@ -190,14 +201,57 @@ class MeetingViewModel @Inject constructor(
         }
     }
 
+    /** Frames are sent only after the server confirms that we are the sharer. */
+    fun onScreenShareConsent(resultCode: Int, data: Intent) {
+        screenShare.prepare(
+            resultCode = resultCode,
+            data = data,
+            onFrame = { jpeg ->
+                val s = _state.value
+                if (s.isLocalSharing && s.connectionPhase == ConnectionPhase.Connected &&
+                    transport.queueSizeBytes() <= AudioConstants.MAX_WS_QUEUE_BYTES
+                ) {
+                    transport.sendMedia(MediaKind.VIDEO_JPEG, jpeg)
+                }
+            },
+            onStarted = {
+                if (_state.value.connectionPhase == ConnectionPhase.Connected) {
+                    transport.sendShareStart()
+                } else {
+                    onStopShare()
+                }
+            },
+            onStopped = { onStopShare() },
+        )
+        updateCallService()
+    }
+
+    fun onStopShare() {
+        transport.sendShareStop()
+        endScreenCapture()
+    }
+
+    private fun endScreenCapture() {
+        if (!screenShare.isActive) return
+        screenShare.stop()
+        updateCallService()
+    }
+
+    private fun updateCallService() {
+        val s = _state.value
+        callService.update(s.localMicEnabled, s.localCamEnabled, screenShare.isActive)
+    }
+
     fun onEnableCamera() {
         if (!_state.value.localCamEnabled) dispatch(MeetingAction.ToggleCam)
+        updateCallService()
         startCamera()
     }
 
     fun onDisableCamera() {
         camera.stop()
         if (_state.value.localCamEnabled) dispatch(MeetingAction.ToggleCam)
+        updateCallService()
     }
 
     private fun startCamera() {
@@ -303,6 +357,7 @@ class MeetingViewModel @Inject constructor(
         if (_state.value.localMicEnabled) {
             audioCapture.stop()
             dispatch(MeetingAction.ToggleMic)
+            updateCallService()
         }
     }
 
@@ -317,6 +372,7 @@ class MeetingViewModel @Inject constructor(
         }
         if (started) {
             dispatch(MeetingAction.ToggleMic)
+            updateCallService()
         } else {
             _state.update { it.copy(error = MeetingError.MicUnavailable) }
         }
@@ -387,7 +443,7 @@ class MeetingViewModel @Inject constructor(
             }
 
             MeetingEffect.StopLocalShare -> {
-                // Screen capture stop hook will be wired in Phase 4.
+                endScreenCapture()
             }
 
             is MeetingEffect.ScheduleReconnect -> {
@@ -446,6 +502,8 @@ class MeetingViewModel @Inject constructor(
         audioPlayback.releaseAll()
         audioRouting.release()
         camera.stop()
+        screenShare.stop()
+        callService.update(mic = false, camera = false, projection = false)
         _videoFrames.value = emptyMap()
     }
 

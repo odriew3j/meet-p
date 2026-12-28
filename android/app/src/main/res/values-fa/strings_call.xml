@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="call_channel_name">تماس در جریان</string>
+    <string name="call_notification_title">تماس Meet-P در جریان است</string>
+    <string name="call_notification_text">میکروفون، دوربین یا صفحه‌ی شما در حال استفاده است. برای بازگشت لمس کنید.</string>
+</resources>

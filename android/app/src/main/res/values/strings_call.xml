@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="call_channel_name">Ongoing call</string>
+    <string name="call_notification_title">Meet-P call in progress</string>
+    <string name="call_notification_text">Your microphone, camera or screen is in use. Tap to return.</string>
+</resources>

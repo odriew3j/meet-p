@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -52,6 +53,14 @@ class MainActivity : ComponentActivity() {
                 var showMicRationale by remember { mutableStateOf(false) }
                 val videoFrames by viewModel.videoFrames.collectAsStateWithLifecycle()
                 var showCamRationale by remember { mutableStateOf(false) }
+                val screenShareLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.StartActivityForResult(),
+                ) { result ->
+                    val data = result.data
+                    if (result.resultCode == RESULT_OK && data != null) {
+                        viewModel.onScreenShareConsent(result.resultCode, data)
+                    }
+                }
                 val camPermissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission(),
                 ) { granted ->
@@ -110,7 +119,15 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onSwitchCamera = viewModel::onSwitchCamera,
-                        onToggleShare = { /* Wired to MediaProjection in Phase 4 */ },
+                        onToggleShare = {
+                            if (state.isLocalSharing) {
+                                viewModel.onStopShare()
+                            } else {
+                                // Android requires fresh consent for every capture session.
+                                val manager = getSystemService(MediaProjectionManager::class.java)
+                                screenShareLauncher.launch(manager.createScreenCaptureIntent())
+                            }
+                        },
                         onOpenChat = { viewModel.onSetChatOpen(true) },
                         onCloseChat = { viewModel.onSetChatOpen(false) },
                         onChatDraftChanged = viewModel::onChatDraftChanged,
