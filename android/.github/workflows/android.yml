@@ -26,6 +26,10 @@ jobs:
       - name: Unit tests, lint and debug APK
         run: bash ./gradlew testDebugUnitTest lintDebug assembleDebug --stacktrace
 
+      # Unsigned in CI: this only proves that R8 and resource shrinking succeed.
+      - name: Release build check
+        run: bash ./gradlew assembleRelease bundleRelease --stacktrace
+
       - uses: actions/upload-artifact@v4
         with:
           name: meetp-debug-apk

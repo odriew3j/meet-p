@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -15,6 +16,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -22,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -77,13 +82,37 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // Stores require accepting the rules before any user content is shared.
+                val consent = remember { getSharedPreferences("meetp_consent", Context.MODE_PRIVATE) }
+                var showTerms by remember { mutableStateOf(false) }
+                var showNotifRationale by remember { mutableStateOf(false) }
+                val notifPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission(),
+                ) { _ ->
+                    // The notification is optional, so join whatever the answer is.
+                    viewModel.onJoinClicked()
+                }
+                val joinAfterTerms: () -> Unit = {
+                    val askNotifications = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        !consent.getBoolean(KEY_NOTIF_ASKED, false) &&
+                        ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+                        PackageManager.PERMISSION_GRANTED
+                    if (askNotifications) showNotifRationale = true else viewModel.onJoinClicked()
+                }
+
                 when (state.screen) {
                     Screen.JOIN -> JoinScreen(
                         state = state,
                         onServerUrlChanged = viewModel::onServerUrlChanged,
                         onDisplayNameChanged = viewModel::onDisplayNameChanged,
                         onRoomCodeChanged = viewModel::onRoomCodeChanged,
-                        onJoinClicked = viewModel::onJoinClicked,
+                        onJoinClicked = {
+                            if (consent.getBoolean(KEY_TERMS_ACCEPTED, false)) {
+                                joinAfterTerms()
+                            } else {
+                                showTerms = true
+                            }
+                        },
                         onDismissError = viewModel::onClearError,
                         onOpenPrivacyPolicy = ::openPrivacyPolicy,
                     )
@@ -145,6 +174,67 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
+                if (showTerms) {
+                    AlertDialog(
+                        onDismissRequest = { showTerms = false },
+                        title = { Text(stringResource(R.string.terms_title)) },
+                        text = {
+                            Column(Modifier.verticalScroll(rememberScrollState())) {
+                                Text(stringResource(R.string.terms_body))
+                                TextButton(onClick = ::openPrivacyPolicy) {
+                                    Text(stringResource(R.string.terms_privacy))
+                                }
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showTerms = false }) {
+                                Text(stringResource(R.string.terms_decline))
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    showTerms = false
+                                    consent.edit().putBoolean(KEY_TERMS_ACCEPTED, true).apply()
+                                    joinAfterTerms()
+                                },
+                            ) {
+                                Text(stringResource(R.string.terms_accept))
+                            }
+                        },
+                    )
+                }
+
+                if (showNotifRationale) {
+                    AlertDialog(
+                        onDismissRequest = { showNotifRationale = false },
+                        title = { Text(stringResource(R.string.perm_notif_title)) },
+                        text = { Text(stringResource(R.string.perm_notif_body)) },
+                        dismissButton = {
+                            TextButton(
+                                onClick = {
+                                    showNotifRationale = false
+                                    consent.edit().putBoolean(KEY_NOTIF_ASKED, true).apply()
+                                    viewModel.onJoinClicked()
+                                },
+                            ) {
+                                Text(stringResource(R.string.perm_not_now))
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    showNotifRationale = false
+                                    consent.edit().putBoolean(KEY_NOTIF_ASKED, true).apply()
+                                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                },
+                            ) {
+                                Text(stringResource(R.string.perm_continue))
+                            }
+                        },
+                    )
+                }
+
                 if (showCamRationale) {
                     AlertDialog(
                         onDismissRequest = { showCamRationale = false },
@@ -192,6 +282,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private companion object {
+        const val KEY_TERMS_ACCEPTED = "terms_accepted_v1"
+        const val KEY_NOTIF_ASKED = "notifications_asked"
     }
 
     private fun copyRoomCode(roomCode: String) {

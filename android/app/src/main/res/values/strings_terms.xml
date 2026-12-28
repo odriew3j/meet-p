@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="terms_title">Terms of Use</string>
+    <string name="terms_body">Before you join, please agree to these rules.\n\n• Do not share illegal, sexual, violent, hateful or harassing content.\n• Any content that sexually exploits or endangers children is strictly forbidden.\n• Do not record, impersonate or share other people without their permission.\n• You are responsible for what you say, show and share.\n\nYou can mute or hide anyone in a meeting and report them by email. Reported users may be blocked from the server.</string>
+    <string name="terms_accept">I agree</string>
+    <string name="terms_decline">Cancel</string>
+    <string name="terms_privacy">Privacy policy</string>
+    <string name="perm_notif_title">Call notification</string>
+    <string name="perm_notif_body">While a call keeps running in the background, Meet-P shows a notification so you know your microphone, camera or screen may be in use. You can join without allowing it.</string>
+</resources>
