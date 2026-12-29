@@ -1,136 +1,823 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Meet-P</title>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meet-P — جلسه آنلاین ODView</title>
+<meta name="description" content="Meet-P: اتاق‌های گفت‌وگوی زنده روی بستر WebSocket — محصول ODView">
+<meta name="theme-color" content="#0a0a1f">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%233b2ff0'/%3E%3Ctext x='32' y='44' font-family='Arial' font-size='34' font-weight='700' fill='white' text-anchor='middle'%3Ed%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css">
+<script>
+/* Apply saved theme/language before first paint to avoid a flash. */
+(function () {
+  var t = localStorage.getItem("meetp-theme");
+  if (!t) t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  document.documentElement.dataset.theme = t;
+  var l = localStorage.getItem("meetp-lang") || "fa";
+  document.documentElement.lang = l;
+  document.documentElement.dir = l === "fa" ? "rtl" : "ltr";
+})();
+</script>
 <style>
-body{margin:0;font:14px system-ui;background:#111;color:#eee}
-#login,#app{max-width:1100px;margin:20px auto;padding:0 12px}
-#app{display:none;grid-template-columns:1fr 280px;gap:12px}
-#grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;align-content:start}
-.tile{position:relative;background:#222;aspect-ratio:4/3;border-radius:8px;overflow:hidden}
-.tile img,.tile video{width:100%;height:100%;object-fit:cover}
-.tile .av{position:absolute;inset:0;display:grid;place-items:center;font-size:48px;background:#333}
-.tile .nm{position:absolute;left:6px;bottom:6px;background:#000a;padding:2px 6px;border-radius:4px}
-.tile.big{grid-column:1/-1}.tile.big img,.tile.big video{object-fit:contain}
-#chat{display:flex;flex-direction:column;height:70vh}#log{flex:1;overflow:auto;background:#1b1b1b;padding:6px}
-input,button{padding:8px;margin:2px;border-radius:6px;border:0}
-</style></head><body>
-<div id="login"><h2>Meet-P</h2>
-<input id="name" placeholder="Display name"><input id="room" placeholder="Room code (empty = new)">
-<button id="join">Join</button><p id="err" style="color:#f77"></p></div>
-<div id="app"><div><div id="grid"></div>
-<button id="mic">Mic</button><button id="cam">Camera</button><button id="share">Share screen</button><button id="leave">Leave</button><button id="copy">Copy invite link</button>
-<span id="code"></span></div>
-<div id="chat"><div id="log"></div><input id="msg" placeholder="Message, Enter to send"></div></div>
+:root{
+  --bg:#0a0a1f; --bg2:#0b1220; --surface:#131c2e; --surface2:#1c2740; --surface3:#24324f;
+  --outline:#334366; --text:#eaf0fa; --muted:#9aa9c4;
+  --primary:#2dd4bf; --on-primary:#042f2e; --primary-soft:#0f3d3e;
+  --brand:#6d63ff; --brand-strong:#463df5; --error:#fb7185; --error-soft:#4a1624;
+  --warn:#fbbf24; --warn-soft:#3e2c0a; --live:#10b981;
+  --tile:#101827; --shadow:0 18px 50px rgba(0,0,0,.45);
+  --radius:16px;
+}
+html[data-theme="light"]{
+  --bg:#f3f6fb; --bg2:#e8eef7; --surface:#ffffff; --surface2:#e8eef7; --surface3:#dae3f0;
+  --outline:#bac7da; --text:#0f172a; --muted:#475569;
+  --primary:#0d9488; --on-primary:#ffffff; --primary-soft:#ccfbf1;
+  --brand:#463df5; --brand-strong:#3b2ff0; --error:#e11d48; --error-soft:#ffe4e6;
+  --warn:#b45309; --warn-soft:#fef3c7; --tile:#0f172a;
+  --shadow:0 18px 50px rgba(15,23,42,.14);
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0; color:var(--text); background:var(--bg);
+  font:15px/1.7 "Vazirmatn",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+body::before{
+  content:""; position:fixed; inset:0; pointer-events:none; z-index:0;
+  background:
+    radial-gradient(720px 420px at 85% -10%, rgba(45,212,191,.16), transparent 60%),
+    radial-gradient(820px 480px at 8% 110%, rgba(70,61,245,.22), transparent 60%),
+    linear-gradient(180deg,var(--bg),var(--bg2));
+}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+svg{display:block}
+[hidden]{display:none!important}
+.ltr{direction:ltr;unicode-bidi:embed}
+
+/* ---------- shared bits ---------- */
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px;letter-spacing:.2px}
+.brand .mark{
+  width:36px;height:36px;border-radius:10px;display:grid;place-items:center;color:#fff;
+  background:linear-gradient(135deg,var(--brand-strong),#2f25c9);font-size:20px;font-weight:800;
+  box-shadow:0 8px 20px rgba(70,61,245,.4);
+}
+.brand small{display:block;font-size:11px;font-weight:500;color:var(--muted);line-height:1.3}
+.icon-btn{
+  width:40px;height:40px;border-radius:12px;border:1px solid var(--outline);
+  background:var(--surface);display:grid;place-items:center;color:var(--muted);
+  transition:color .15s,border-color .15s,background .15s;
+}
+.icon-btn:hover{color:var(--text);border-color:var(--brand)}
+.chip{
+  display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:999px;
+  background:var(--surface2);border:1px solid var(--outline);font-size:12.5px;color:var(--muted);
+}
+.chip svg{width:14px;height:14px}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:14px;
+  padding:12px 22px;font-weight:700;transition:transform .12s,filter .15s,background .15s;
+}
+.btn:active{transform:scale(.98)}
+.btn-primary{background:linear-gradient(135deg,var(--primary),#14b8a6);color:var(--on-primary);width:100%;font-size:16px;padding:14px}
+.btn-primary:hover{filter:brightness(1.07)}
+.btn-primary:disabled{opacity:.65;cursor:wait}
+.btn-ghost{background:var(--surface2);border:1px solid var(--outline);color:var(--text)}
+.btn-ghost:hover{border-color:var(--brand)}
+.spinner{
+  width:18px;height:18px;border-radius:50%;flex:none;
+  border:2.5px solid currentColor;border-top-color:transparent;animation:spin .7s linear infinite;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ---------- join screen ---------- */
+#login{position:relative;z-index:1;min-height:100dvh;display:flex;flex-direction:column}
+.topbar{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:16px clamp(16px,4vw,40px);
+}
+.topbar .actions{display:flex;gap:8px;align-items:center}
+.join-wrap{
+  flex:1;display:grid;grid-template-columns:1.05fr .95fr;gap:clamp(24px,5vw,72px);
+  align-items:center;width:min(1180px,100%);margin:0 auto;
+  padding:12px clamp(16px,4vw,40px) 40px;
+}
+.hero h1{font-size:clamp(30px,4.6vw,48px);line-height:1.25;margin:0 0 14px;font-weight:800}
+.hero h1 .grad{
+  background:linear-gradient(90deg,var(--primary),var(--brand));
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+}
+.hero p{color:var(--muted);font-size:16.5px;margin:0 0 22px;max-width:52ch}
+.hero .chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:28px}
+.preview{
+  position:relative;border-radius:20px;overflow:hidden;aspect-ratio:16/9;max-width:520px;
+  background:linear-gradient(140deg,#171736,#0f3d3e);border:1px solid var(--outline);
+  box-shadow:var(--shadow);
+}
+.preview video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.preview .ph{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px}
+.preview .ph .avatar{
+  width:84px;height:84px;border-radius:50%;margin:0 auto 12px;display:grid;place-items:center;
+  font-size:34px;font-weight:800;color:#fff;background:linear-gradient(135deg,#0d9488,#4f46e5);
+}
+.preview .ph p{color:#c7d2fe;margin:0;font-size:14px}
+.preview .bar{
+  position:absolute;inset-inline:0;bottom:0;display:flex;align-items:center;gap:8px;
+  padding:12px 14px;background:linear-gradient(transparent,rgba(4,8,20,.75));
+}
+.preview .bar .who{color:#fff;font-weight:700;font-size:14px;margin-inline-end:auto;
+  background:rgba(0,0,0,.45);padding:2px 12px;border-radius:999px;max-width:55%;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini-btn{
+  width:42px;height:42px;border-radius:50%;border:1px solid rgba(255,255,255,.35);
+  background:rgba(10,16,32,.65);color:#fff;display:grid;place-items:center;backdrop-filter:blur(6px);
+}
+.mini-btn.off{background:#e11d48;border-color:#e11d48}
+.mini-btn:disabled{opacity:.45;cursor:not-allowed}
+.card{
+  background:var(--surface);border:1px solid var(--outline);border-radius:24px;
+  padding:clamp(22px,3.4vw,36px);box-shadow:var(--shadow);
+}
+.card h2{margin:0 0 6px;font-size:23px;font-weight:800}
+.card .sub{color:var(--muted);margin:0 0 24px;font-size:14.5px}
+.field{margin-bottom:18px}
+.field label{display:block;font-weight:700;font-size:14px;margin-bottom:7px}
+.field .hint{color:var(--muted);font-size:12.5px;margin-top:6px}
+.field input{
+  width:100%;padding:13px 16px;border-radius:14px;border:1.5px solid var(--outline);
+  background:var(--surface2);transition:border-color .15s,box-shadow .15s;
+}
+.field input::placeholder{color:var(--muted);opacity:.75}
+.field input:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
+.field input.invalid{border-color:var(--error)}
+#err{
+  display:none;gap:8px;align-items:flex-start;background:var(--error-soft);color:var(--error);
+  border-radius:14px;padding:12px 16px;font-size:14px;margin-bottom:18px;font-weight:600;
+}
+#err.show{display:flex}
+.card .foot{margin-top:20px;text-align:center;color:var(--muted);font-size:13px}
+.card .foot a{color:var(--primary);text-decoration:none;font-weight:700}
+.card .foot a:hover{text-decoration:underline}
+.join-note{margin-top:14px;display:flex;justify-content:center;gap:8px;flex-wrap:wrap}
+
+/* ---------- meeting screen ---------- */
+#app{position:relative;z-index:1;height:100dvh;display:flex;flex-direction:column}
+.meet-top{
+  display:flex;align-items:center;gap:10px;padding:12px clamp(12px,3vw,28px);flex-wrap:wrap;
+}
+.meet-top .spacer{flex:1}
+.room-chip{
+  display:inline-flex;align-items:center;gap:8px;background:var(--surface);
+  border:1px solid var(--outline);border-radius:999px;padding:5px 6px 5px 14px;
+  font-weight:700;font-size:14px;
+}
+html[dir="ltr"] .room-chip{padding:5px 14px 5px 6px}
+.room-chip code{font-family:ui-monospace,Menlo,Consolas,monospace;letter-spacing:1.5px;color:var(--primary)}
+.room-chip button{
+  width:30px;height:30px;border-radius:50%;border:0;background:var(--surface2);
+  color:var(--muted);display:grid;place-items:center;
+}
+.room-chip button:hover{color:var(--text)}
+.live-badge{
+  display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:700;
+  color:var(--live);background:rgba(16,185,129,.13);padding:5px 12px;border-radius:999px;
+}
+.live-badge i{width:8px;height:8px;border-radius:50%;background:var(--live);animation:pulse 1.8s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.stage-wrap{flex:1;display:flex;min-height:0;padding:4px clamp(12px,3vw,28px) 0;gap:14px}
+#stage{flex:1;min-width:0;display:flex}
+#grid{
+  flex:1;display:grid;gap:12px;align-content:center;justify-content:center;width:100%;
+  grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));
+}
+#grid.n1{grid-template-columns:minmax(0,860px)}
+#grid.n2{grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr))}
+#grid.n5,#grid.n6,#grid.n7,#grid.n8{grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))}
+.tile{
+  position:relative;background:var(--tile);border-radius:20px;overflow:hidden;
+  aspect-ratio:16/10;border:2px solid transparent;transition:border-color .18s,box-shadow .18s;
+  max-height:calc(100dvh - 210px);
+}
+.tile.speaking{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
+.tile img,.tile video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.tile video{transform:scaleX(-1)}
+.tile.big{grid-column:1/-1;aspect-ratio:16/8}
+.tile.big img,.tile.big video{object-fit:contain;transform:none;background:#000}
+.tile .av{
+  position:absolute;inset:0;display:grid;place-items:center;
+  background:radial-gradient(420px 260px at 50% 0%,rgba(109,99,255,.28),transparent 65%),var(--tile);
+}
+.tile .av span{
+  width:92px;height:92px;border-radius:50%;display:grid;place-items:center;
+  font-size:38px;font-weight:800;color:#fff;box-shadow:0 14px 34px rgba(0,0,0,.4);
+}
+.tile .nm{
+  position:absolute;inset-inline-start:12px;bottom:12px;display:flex;align-items:center;gap:7px;
+  background:rgba(4,8,20,.68);color:#fff;padding:4px 12px;border-radius:999px;
+  font-size:13.5px;font-weight:700;backdrop-filter:blur(6px);max-width:calc(100% - 24px);
+}
+.tile .nm .who{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .nm .tag{font-size:11px;font-weight:700;padding:1px 8px;border-radius:999px;background:rgba(255,255,255,.16)}
+.tile .nm .tag.share{background:var(--primary);color:var(--on-primary)}
+.tile .nm .muted-ic{color:var(--error);display:grid;place-items:center}
+.tile .nm .muted-ic svg{width:15px;height:15px}
+
+/* chat */
+#chat{
+  width:340px;flex:none;display:flex;flex-direction:column;min-height:0;
+  background:var(--surface);border:1px solid var(--outline);border-radius:20px;overflow:hidden;
+}
+#chat.closed{display:none}
+.chat-head{
+  display:flex;align-items:center;gap:8px;padding:14px 16px;border-bottom:1px solid var(--outline);
+  font-weight:800;
+}
+.chat-head .spacer{flex:1}
+.chat-head button{border:0;background:transparent;color:var(--muted);display:grid;place-items:center;width:32px;height:32px;border-radius:9px}
+.chat-head button:hover{background:var(--surface2);color:var(--text)}
+#log{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px;min-height:0}
+.chat-empty{text-align:center;color:var(--muted);margin:auto;padding:24px 8px}
+.chat-empty .ic{
+  width:58px;height:58px;border-radius:18px;margin:0 auto 12px;display:grid;place-items:center;
+  background:var(--surface2);color:var(--primary);
+}
+.chat-empty b{color:var(--text);display:block;margin-bottom:4px}
+.chat-empty p{margin:0;font-size:13px}
+.msg{max-width:86%;align-self:flex-start;background:var(--surface2);border-radius:16px;
+  border-end-start-radius:5px;padding:8px 13px 6px;word-break:break-word}
+.msg.mine{align-self:flex-end;background:linear-gradient(135deg,var(--brand-strong),var(--brand));
+  color:#fff;border-end-start-radius:16px;border-end-end-radius:5px}
+.msg .meta{display:flex;gap:8px;align-items:baseline;font-size:11.5px;color:var(--muted);margin-bottom:1px}
+.msg.mine .meta{color:rgba(255,255,255,.75)}
+.msg .meta b{color:var(--primary);font-size:12px}
+.msg.mine .meta b{color:#fff}
+.sys{align-self:center;color:var(--muted);font-size:12.5px;background:var(--surface2);
+  padding:3px 14px;border-radius:999px;text-align:center}
+.chat-form{display:flex;gap:8px;padding:12px;border-top:1px solid var(--outline);align-items:center}
+.chat-form input{
+  flex:1;min-width:0;padding:11px 15px;border-radius:999px;border:1.5px solid var(--outline);
+  background:var(--surface2);
+}
+.chat-form input:focus{outline:none;border-color:var(--primary)}
+.send-btn{
+  width:44px;height:44px;flex:none;border-radius:50%;border:0;display:grid;place-items:center;
+  background:linear-gradient(135deg,var(--primary),#14b8a6);color:var(--on-primary);
+  transition:filter .15s,transform .12s;
+}
+.send-btn:hover{filter:brightness(1.08)}
+.send-btn:active{transform:scale(.94)}
+html[dir="rtl"] .send-btn svg{transform:scaleX(-1)}
+
+/* toolbar */
+.toolbar{
+  display:flex;justify-content:center;padding:16px 12px calc(16px + env(safe-area-inset-bottom));
+}
+.toolbar .dock{
+  display:flex;gap:6px;align-items:stretch;background:var(--surface);
+  border:1px solid var(--outline);border-radius:22px;padding:8px;box-shadow:var(--shadow);
+}
+.ctl{
+  position:relative;border:0;background:transparent;color:var(--text);border-radius:16px;
+  min-width:72px;padding:9px 10px 7px;display:flex;flex-direction:column;align-items:center;gap:3px;
+  font-size:12px;font-weight:700;transition:background .15s,color .15s;
+}
+.ctl:hover{background:var(--surface2)}
+.ctl svg{width:23px;height:23px}
+.ctl.off{background:var(--error-soft);color:var(--error)}
+.ctl.active{background:var(--primary-soft);color:var(--primary)}
+.ctl.leave{background:#e11d48;color:#fff;min-width:84px}
+.ctl.leave:hover{background:#be123c}
+.ctl:disabled{opacity:.45;cursor:not-allowed}
+.ctl .badge{
+  position:absolute;top:5px;inset-inline-end:12px;min-width:19px;height:19px;padding:0 5px;
+  border-radius:999px;background:#e11d48;color:#fff;font-size:11px;font-weight:800;
+  display:grid;place-items:center;
+}
+
+/* banner, toast, dialog */
+#banner{
+  position:fixed;top:14px;inset-inline:0;margin-inline:auto;width:fit-content;max-width:92vw;z-index:60;
+  display:none;align-items:center;gap:9px;background:var(--warn-soft);color:var(--warn);
+  border:1px solid var(--warn);border-radius:999px;padding:8px 18px;font-weight:700;font-size:14px;
+  box-shadow:var(--shadow);
+}
+#banner.show{display:flex}
+#toasts{position:fixed;bottom:110px;inset-inline-start:18px;z-index:60;display:flex;flex-direction:column;gap:8px}
+.toast{
+  background:var(--surface3);color:var(--text);border:1px solid var(--outline);
+  border-radius:14px;padding:10px 16px;font-size:14px;font-weight:600;box-shadow:var(--shadow);
+  display:flex;gap:8px;align-items:center;animation:rise .25s ease;max-width:min(420px,88vw);
+}
+.toast svg{color:var(--primary);flex:none}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.modal-back{
+  position:fixed;inset:0;z-index:70;background:rgba(4,8,20,.62);backdrop-filter:blur(4px);
+  display:none;place-items:center;padding:18px;
+}
+.modal-back.show{display:grid}
+.modal{
+  background:var(--surface);border:1px solid var(--outline);border-radius:22px;box-shadow:var(--shadow);
+  padding:28px;max-width:400px;width:100%;text-align:center;
+}
+.modal h3{margin:0 0 8px;font-size:19px}
+.modal p{color:var(--muted);margin:0 0 22px;font-size:14.5px}
+.modal .row{display:flex;gap:10px}
+.modal .row .btn{flex:1}
+.btn-danger{background:#e11d48;color:#fff}
+.btn-danger:hover{background:#be123c}
+
+@media (max-width:900px){
+  .join-wrap{grid-template-columns:1fr;gap:26px;padding-top:4px}
+  .hero{text-align:center}
+  .hero p{margin-inline:auto}
+  .hero .chips{justify-content:center}
+  .preview{margin-inline:auto;width:100%}
+  #chat{
+    position:fixed;inset-block:0;inset-inline-end:0;width:min(360px,92vw);z-index:50;
+    border-radius:0;border-inline-start:1px solid var(--outline);
+  }
+  .ctl{min-width:58px;font-size:11px}
+  .ctl.leave{min-width:66px}
+  .meet-top .brand small{display:none}
+  .tile{max-height:calc(100dvh - 230px)}
+}
+@media (max-width:520px){
+  .ctl span.lbl{display:none}
+  .ctl{min-width:52px;padding:11px 8px}
+  .ctl.leave{min-width:60px}
+  .room-chip .room-word{display:none}
+}
+</style>
+</head>
+<body>
+
+<!-- ===================== join ===================== -->
+<div id="login">
+  <header class="topbar">
+    <div class="brand"><span class="mark">d</span><span>Meet-P<small data-i18n="brandSub">جلسه آنلاین ODView</small></span></div>
+    <div class="actions">
+      <button class="icon-btn" id="langBtn" type="button" aria-label="Language"></button>
+      <button class="icon-btn" id="themeBtn" type="button" aria-label="Theme"></button>
+    </div>
+  </header>
+
+  <main class="join-wrap">
+    <section class="hero">
+      <h1><span data-i18n="heroTitle1">جلسه‌ات را شروع کن،</span><br><span class="grad" data-i18n="heroTitle2">بدون نصب، بدون دردسر</span></h1>
+      <p data-i18n="heroBody">اتاق‌های گفت‌وگوی زنده روی بستر WebSocket؛ با صدا، تصویر، اشتراک صفحه و چت. کافی است یک نام انتخاب کنی و لینک دعوت را بفرستی.</p>
+      <div class="chips">
+        <span class="chip" data-chip="users"><span data-i18n="chipMembers">حداکثر ۸ نفر</span></span>
+        <span class="chip" data-chip="shield"><span data-i18n="chipTls">اتصال امن TLS</span></span>
+        <span class="chip" data-chip="zap"><span data-i18n="chipNoStore">بدون ذخیره‌سازی روی سرور</span></span>
+      </div>
+      <div class="preview" id="preview">
+        <div class="ph" id="previewPh">
+          <div>
+            <div class="avatar" id="previewAvatar">؟</div>
+            <p data-i18n="previewHint">پیش‌نمایش دوربین قبل از ورود</p>
+          </div>
+        </div>
+        <div class="bar">
+          <span class="who" id="previewName" data-i18n="you">شما</span>
+          <button class="mini-btn" id="preMic" type="button" aria-pressed="false"></button>
+          <button class="mini-btn" id="preCam" type="button" aria-pressed="false"></button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 data-i18n="joinTitle">ورود به اتاق</h2>
+      <p class="sub" data-i18n="joinSub">نامت را بنویس؛ کد اتاق را خالی بگذار تا اتاق تازه‌ای ساخته شود.</p>
+      <div id="err" role="alert"></div>
+      <form id="joinForm" novalidate>
+        <div class="field">
+          <label for="name" data-i18n="labelName">نام نمایشی</label>
+          <input id="name" maxlength="32" autocomplete="name" data-i18n-ph="hintName" placeholder="نام شما (۱ تا ۳۲ نویسه)">
+        </div>
+        <div class="field">
+          <label for="room" data-i18n="labelRoom">کد اتاق</label>
+          <input id="room" maxlength="32" autocomplete="off" class="ltr" style="text-align:start" data-i18n-ph="hintRoom" placeholder="خالی = ساخت اتاق جدید">
+          <div class="hint" data-i18n="roomHint">اگر لینک دعوت داری، کد اتاق خودش پر شده است.</div>
+        </div>
+        <button class="btn btn-primary" id="join" type="submit"></button>
+      </form>
+      <div class="join-note">
+        <span class="chip" data-chip="shield"><span id="tlsChip">امن (wss://)</span></span>
+        <span class="chip" data-chip="users"><span data-i18n="footerNote">سازگار با اپ اندروید Meet-P</span></span>
+      </div>
+      <p class="foot">
+        <a href="https://odview.ir/privacy/" target="_blank" rel="noopener" data-i18n="privacy">سیاست حریم خصوصی</a>
+        · <a href="https://odview.ir" target="_blank" rel="noopener">ODView</a>
+      </p>
+    </section>
+  </main>
+</div>
+
+<!-- ===================== meeting ===================== -->
+<div id="app" hidden>
+  <header class="meet-top">
+    <div class="brand"><span class="mark">d</span><span>Meet-P<small data-i18n="brandSub">جلسه آنلاین ODView</small></span></div>
+    <span class="room-chip">
+      <span class="room-word" data-i18n="roomWord">اتاق</span>
+      <code id="code" class="ltr"></code>
+      <button id="copyCode" type="button"></button>
+    </span>
+    <span class="chip" data-chip="users"><span id="count" class="ltr">1 / 8</span></span>
+    <span class="live-badge"><i></i><span data-i18n="live">زنده</span></span>
+    <div class="spacer"></div>
+    <button class="btn btn-ghost" id="invite" type="button" style="padding:9px 18px"></button>
+    <button class="icon-btn" id="langBtn2" type="button" aria-label="Language"></button>
+    <button class="icon-btn" id="themeBtn2" type="button" aria-label="Theme"></button>
+  </header>
+
+  <div class="stage-wrap">
+    <main id="stage"><div id="grid" class="n1"></div></main>
+    <aside id="chat" aria-label="Chat">
+      <div class="chat-head">
+        <span data-i18n="chatTitle">چت اتاق</span>
+        <div class="spacer"></div>
+        <button id="chatClose" type="button"></button>
+      </div>
+      <div id="log">
+        <div class="chat-empty" id="chatEmpty">
+          <div class="ic" data-icon="chat"></div>
+          <b data-i18n="chatEmptyTitle">هنوز پیامی ارسال نشده</b>
+          <p data-i18n="chatEmptyBody">پیام‌ها فقط از طریق سرور رله می‌شوند و ذخیره نمی‌شوند.</p>
+        </div>
+      </div>
+      <form class="chat-form" id="chatForm">
+        <input id="msg" maxlength="2000" autocomplete="off" data-i18n-ph="hintChat" placeholder="پیام به اتاق…">
+        <button class="send-btn" id="send" type="submit"></button>
+      </form>
+    </aside>
+  </div>
+
+  <div class="toolbar">
+    <div class="dock">
+      <button class="ctl" id="mic" type="button" aria-pressed="true"></button>
+      <button class="ctl" id="cam" type="button" aria-pressed="true"></button>
+      <button class="ctl" id="share" type="button" aria-pressed="false"></button>
+      <button class="ctl active" id="chatBtn" type="button" aria-pressed="true"></button>
+      <button class="ctl leave" id="leave" type="button"></button>
+    </div>
+  </div>
+</div>
+
+<div id="banner" role="status"></div>
+<div id="toasts" aria-live="polite"></div>
+
+<div class="modal-back" id="leaveModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="leaveTitle">
+    <h3 id="leaveTitle" data-i18n="leaveTitle">از این جلسه خارج می‌شوید؟</h3>
+    <p id="leaveBody"></p>
+    <div class="row">
+      <button class="btn btn-ghost" id="leaveCancel" type="button" data-i18n="cancel">انصراف</button>
+      <button class="btn btn-danger" id="leaveConfirm" type="button" data-i18n="leaveConfirm">خروج از اتاق</button>
+    </div>
+  </div>
+</div>
+
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16)).join("");
+
+/* ---------------- icons (inline SVG, currentColor) ---------------- */
+const P = {
+  mic: '<rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>',
+  micOff: '<rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7M4 4l16 16"/>',
+  cam: '<rect x="2.5" y="6" width="13" height="12" rx="3"/><path d="M15.5 10.5 21.5 7v10l-6-3.5"/>',
+  camOff: '<rect x="2.5" y="6" width="13" height="12" rx="3"/><path d="M15.5 10.5 21.5 7v10l-6-3.5M4 4l16 16"/>',
+  share: '<rect x="3" y="4.5" width="18" height="13" rx="2.5"/><path d="M12 14V8.5M9.5 11 12 8.5l2.5 2.5M9 21h6"/>',
+  chat: '<path d="M21 12a8 8 0 0 1-8 8H4l-1 1V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8Z"/><path d="M8.5 11h7M8.5 14.5h4.5"/>',
+  leave: '<path d="M5 15.5c4.5-2.6 9.5-2.6 14 0l-1.6 3.2c-.3.6-1 .9-1.7.7l-2.3-.8a1.4 1.4 0 0 1-.9-1.3V15H11.5v2.3a1.4 1.4 0 0 1-.9 1.3l-2.3.8c-.7.2-1.4-.1-1.7-.7Z"/><path d="M12 3v4"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5"/>',
+  link: '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 1 0-6.4-6.4l-1.5 1.5"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 1 0 6.4 6.4l1.5-1.5"/>',
+  send: '<path d="M21 3 10.5 13.5M21 3l-6.8 18-3.7-7.5L3 9.8Z"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5 5l1.8 1.8M17.2 17.2 19 19M19 5l-1.8 1.8M6.8 17.2 5 19"/>',
+  moon: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18"/>',
+  users: '<circle cx="9" cy="8.5" r="3.5"/><path d="M3 20c.6-3.4 3-5 6-5s5.4 1.6 6 5"/><path d="M16 5.4a3.5 3.5 0 0 1 0 6.2M18.4 15.3c1.4.8 2.3 2.3 2.6 4.7"/>',
+  shield: '<path d="M12 3 5 5.8v5.4c0 4.6 3 7.7 7 9.3 4-1.6 7-4.7 7-9.3V5.8Z"/><path d="m9 11.6 2.2 2.2L15.4 9.6"/>',
+  zap: '<path d="M13 2.5 4.5 13.5H11L9.8 21.5 18.5 10H12Z"/>',
+  check: '<path d="m4.5 12.5 5 5 10-11"/>',
+  alert: '<path d="M12 4 2.8 20h18.4Z"/><path d="M12 10v4.5M12 17.4v.1"/>'
+};
+const icon = (name, size = 22) =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name]}</svg>`;
+
+/* ---------------- i18n (mirrors the Android app strings) ---------------- */
+const STR = {
+  fa: {
+    brandSub: "جلسه آنلاین ODView", heroTitle1: "جلسه‌ات را شروع کن،", heroTitle2: "بدون نصب، بدون دردسر",
+    heroBody: "اتاق‌های گفت‌وگوی زنده روی بستر WebSocket؛ با صدا، تصویر، اشتراک صفحه و چت. کافی است یک نام انتخاب کنی و لینک دعوت را بفرستی.",
+    chipMembers: "حداکثر ۸ نفر", chipTls: "اتصال امن TLS", chipNoStore: "بدون ذخیره‌سازی روی سرور",
+    previewHint: "پیش‌نمایش دوربین قبل از ورود", you: "شما",
+    joinTitle: "ورود به اتاق", joinSub: "نامت را بنویس؛ کد اتاق را خالی بگذار تا اتاق تازه‌ای ساخته شود.",
+    labelName: "نام نمایشی", hintName: "نام شما (۱ تا ۳۲ نویسه)",
+    labelRoom: "کد اتاق", hintRoom: "خالی = ساخت اتاق جدید",
+    roomHint: "اگر لینک دعوت داری، کد اتاق خودش پر شده است.",
+    join: "ورود به جلسه", joining: "در حال اتصال…", createJoin: "ساخت اتاق و ورود",
+    tls: "امن (wss://)", plain: "رمزنگاری‌نشده (ws://)",
+    footerNote: "سازگار با اپ اندروید Meet-P", privacy: "سیاست حریم خصوصی",
+    roomWord: "اتاق", live: "زنده", invite: "دعوت", copyCode: "کپی کد اتاق",
+    chatTitle: "چت اتاق", chatEmptyTitle: "هنوز پیامی ارسال نشده",
+    chatEmptyBody: "پیام‌ها فقط از طریق سرور رله می‌شوند و ذخیره نمی‌شوند.",
+    hintChat: "پیام به اتاق…", send: "ارسال پیام", closeChat: "بستن چت",
+    mic: "میکروفون", cam: "دوربین", share: "اشتراک", chat: "چت", leave: "خروج",
+    muted: "بی‌صدا", sharing: "اشتراک صفحه",
+    leaveTitle: "از این جلسه خارج می‌شوید؟", cancel: "انصراف", leaveConfirm: "خروج از اتاق",
+    leaveBody: c => `می‌توانید بعداً با همان کد ${c} دوباره وارد شوید.`,
+    copiedCode: c => `کد اتاق ${c} کپی شد`, copiedLink: "لینک دعوت کپی شد", roomReady: "اتاق آماده است؛ لینک دعوت را برای بقیه بفرست",
+    joinedRoom: n => `${n} وارد اتاق شد`, leftRoom: n => `${n} اتاق را ترک کرد`,
+    reconnecting: s => `اتصال قطع شد؛ تلاش مجدد تا ${s} ثانیه دیگر…`,
+    reconnectingNow: "در حال اتصال مجدد…",
+    errName: "لطفاً یک نام نمایشی وارد کنید (۱ تا ۳۲ نویسه).",
+    errRoom: "کد اتاق: فقط حروف لاتین و اعداد مجاز است (حداکثر ۳۲).",
+    errTaken: "این نام قبلاً در این اتاق استفاده شده است.",
+    errFull: "ظرفیت این اتاق تکمیل است.",
+    errRate: "تعداد پیام‌ها زیاد است؛ کمی صبر کنید.",
+    errShareBusy: "شخص دیگری در حال اشتراک صفحه است.",
+    errConn: "اتصال به سرور برقرار نشد. اینترنت را بررسی کنید و دوباره تلاش کنید.",
+    errGeneric: "خطایی رخ داد؛ دوباره تلاش کنید.",
+    noMedia: "دسترسی به دوربین/میکروفون داده نشد؛ می‌توانید بدون آن‌ها وارد شوید و چت کنید.",
+    theme: "تغییر حالت روشن/تیره", lang: "English"
+  },
+  en: {
+    brandSub: "ODView online meetings", heroTitle1: "Start your meeting,", heroTitle2: "no install, no hassle",
+    heroBody: "Real-time rooms over WebSocket relay — voice, video, screen share and chat. Pick a name and send the invite link.",
+    chipMembers: "Up to 8 members", chipTls: "Secure TLS connection", chipNoStore: "Nothing stored on the server",
+    previewHint: "Camera preview before you join", you: "You",
+    joinTitle: "Join a room", joinSub: "Enter your name; leave the room code empty to create a new room.",
+    labelName: "Display name", hintName: "Your name (1–32 chars)",
+    labelRoom: "Room code", hintRoom: "Empty creates a new room",
+    roomHint: "Opened an invite link? The room code is already filled in.",
+    join: "Join meeting", joining: "Connecting…", createJoin: "Create room & join",
+    tls: "TLS (wss://)", plain: "Plaintext (ws://)",
+    footerNote: "Compatible with the Meet-P Android app", privacy: "Privacy Policy",
+    roomWord: "Room", live: "Live", invite: "Invite", copyCode: "Copy room code",
+    chatTitle: "Room chat", chatEmptyTitle: "No messages yet",
+    chatEmptyBody: "Messages are relayed to everyone in the room and never stored on the server.",
+    hintChat: "Message room…", send: "Send message", closeChat: "Close chat",
+    mic: "Mic", cam: "Camera", share: "Share", chat: "Chat", leave: "Leave",
+    muted: "Muted", sharing: "Sharing",
+    leaveTitle: "Leave this meeting?", cancel: "Cancel", leaveConfirm: "Leave room",
+    leaveBody: c => `You can rejoin room ${c} later with the same code.`,
+    copiedCode: c => `Room code ${c} copied`, copiedLink: "Invite link copied", roomReady: "Your room is ready — send the invite link",
+    joinedRoom: n => `${n} joined the room`, leftRoom: n => `${n} left the room`,
+    reconnecting: s => `Connection lost; retrying in ${s}s…`,
+    reconnectingNow: "Reconnecting…",
+    errName: "Please enter a display name (1–32 characters).",
+    errRoom: "Room code: Latin letters and digits only (up to 32).",
+    errTaken: "That display name is already used in this room.",
+    errFull: "This room is full.",
+    errRate: "Slow down — too many messages sent.",
+    errShareBusy: "Someone else is already sharing their screen.",
+    errConn: "Unable to reach the server. Check your connection and try again.",
+    errGeneric: "Something went wrong; please try again.",
+    noMedia: "Camera/microphone access was not granted; you can still join and chat.",
+    theme: "Toggle light/dark mode", lang: "فارسی"
+  }
+};
+let lang = document.documentElement.lang === "en" ? "en" : "fa";
+const t = () => STR[lang];
+const AVATAR_COLORS = ["#0d9488","#4f46e5","#0284c7","#9333ea","#d97706","#059669","#db2777","#2563eb"];
+const avatarColor = name => AVATAR_COLORS[[...name].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR_COLORS.length];
+
+/* ---------------- state ---------------- */
+const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
 const RATE = 16000, tiles = new Map(), nextPlay = new Map();
-let ws, me, roomCode = "", joined = false, quitting = false, retry = 0;
-let mic = false, cam = false, stream = null, actx = null, display = null, started = false;
+let ws, me = "", roomCode = "", joined = false, quitting = false, retry = 0, reconnectTimer = null;
+let mic = false, cam = false, stream = null, actx = null, display = null, mediaStarted = false, joining = false;
+let unread = 0;
 const video = document.createElement("video"); video.muted = true; video.playsInline = true;
 const canvas = document.createElement("canvas"); canvas.width = 320; canvas.height = 240;
 
-// Tile = avatar + image + label; avatar shows when camera is off or unavailable (F3.3).
+/* ---------------- theme & language ---------------- */
+function applyThemeIcons() {
+  const dark = document.documentElement.dataset.theme === "dark";
+  $("themeBtn").innerHTML = icon(dark ? "sun" : "moon", 20);
+  $("themeBtn2").innerHTML = icon(dark ? "sun" : "moon", 20);
+  $("themeBtn").title = $("themeBtn2").title = t().theme;
+}
+function toggleTheme() {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  localStorage.setItem("meetp-theme", next);
+  applyThemeIcons();
+}
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === "fa" ? "rtl" : "ltr";
+  document.title = lang === "fa" ? "Meet-P — جلسه آنلاین ODView" : "Meet-P — ODView online meetings";
+  document.querySelectorAll("[data-i18n]").forEach(el => el.textContent = t()[el.dataset.i18n]);
+  document.querySelectorAll("[data-i18n-ph]").forEach(el => el.placeholder = t()[el.dataset.i18nPh]);
+  $("langBtn").innerHTML = icon("globe", 20); $("langBtn2").innerHTML = icon("globe", 20);
+  $("langBtn").title = $("langBtn2").title = t().lang;
+  $("tlsChip").textContent = location.protocol === "https:" ? t().tls : t().plain;
+  $("copyCode").innerHTML = icon("copy", 15); $("copyCode").title = t().copyCode;
+  $("invite").innerHTML = icon("link", 17) + `<span>${t().invite}</span>`;
+  $("chatClose").innerHTML = icon("x", 18); $("chatClose").title = t().closeChat;
+  $("send").innerHTML = icon("send", 19); $("send").title = t().send;
+  document.querySelectorAll("[data-chip]").forEach(el =>
+    el.insertAdjacentHTML("afterbegin", icon(el.dataset.chip, 14)));
+  document.querySelectorAll("[data-icon]").forEach(el => el.innerHTML = icon(el.dataset.icon, 26));
+  applyThemeIcons(); paintJoinButton(); paintControls(); paintPreview();
+  for (const name of tiles.keys()) paint(name);
+  if (joined) $("leaveBody").textContent = t().leaveBody(roomCode);
+}
+function toggleLang() {
+  lang = lang === "fa" ? "en" : "fa";
+  localStorage.setItem("meetp-lang", lang);
+  document.querySelectorAll("[data-chip] svg,[data-icon] svg").forEach(s => s.remove());
+  applyLang();
+}
+$("themeBtn").onclick = $("themeBtn2").onclick = toggleTheme;
+$("langBtn").onclick = $("langBtn2").onclick = toggleLang;
+
+/* ---------------- join screen ---------------- */
+function paintJoinButton() {
+  const btn = $("join");
+  if (joining) btn.innerHTML = `<span class="spinner"></span><span>${t().joining}</span>`;
+  else btn.textContent = $("room").value.trim() ? t().join : t().createJoin;
+  btn.disabled = joining;
+}
+function showError(text) {
+  const err = $("err");
+  err.innerHTML = icon("alert", 18) + `<span></span>`;
+  err.querySelector("span").textContent = text;
+  err.classList.add("show");
+}
+function clearError() { $("err").classList.remove("show"); }
+function paintPreview() {
+  const name = $("name").value.trim();
+  $("previewName").textContent = name || t().you;
+  const av = $("previewAvatar");
+  av.textContent = name ? name[0].toUpperCase() : (lang === "fa" ? "؟" : "?");
+  av.style.background = name ? avatarColor(name) : "";
+  $("previewPh").style.display = stream && cam ? "none" : "grid";
+  paintMini($("preMic"), mic, "mic", "micOff", t().mic);
+  paintMini($("preCam"), cam, "cam", "camOff", t().cam);
+}
+function paintMini(btn, on, onIcon, offIcon, label) {
+  btn.innerHTML = icon(on ? onIcon : offIcon, 19);
+  btn.classList.toggle("off", !!stream && !on);
+  btn.setAttribute("aria-pressed", String(on));
+  btn.title = label;
+}
+$("name").addEventListener("input", () => { $("name").classList.remove("invalid"); clearError(); paintPreview(); });
+$("room").addEventListener("input", () => { $("room").classList.remove("invalid"); clearError(); paintJoinButton(); });
+$("preMic").onclick = () => stream ? toggle("mic") : ensureMedia();
+$("preCam").onclick = () => stream ? toggle("cam") : ensureMedia();
+
+/* ---------------- tiles ---------------- */
 function tile(name) {
   if (tiles.has(name)) return tiles.get(name);
   const el = document.createElement("div"); el.className = "tile";
-  const av = document.createElement("div"); av.className = "av"; av.textContent = name[0].toUpperCase();
+  const av = document.createElement("div"); av.className = "av";
+  const avSpan = document.createElement("span");
+  avSpan.textContent = name[0].toUpperCase(); avSpan.style.background = avatarColor(name);
+  av.append(avSpan);
   const img = name === me ? video : new Image();
-  const nm = document.createElement("div"); nm.className = "nm"; nm.textContent = name;
+  if (name !== me) img.alt = "";
+  const nm = document.createElement("div"); nm.className = "nm";
   el.append(av, img, nm); $("grid").append(el);
-  const t = {el, av, img, nm, mic: true, cam: true, sharing: false}; tiles.set(name, t); return t;
+  const tileObj = { el, av, img, nm, mic: true, cam: true, sharing: false, speakTimer: null };
+  tiles.set(name, tileObj); updateGrid(); return tileObj;
 }
 function paint(name) { // textContent only: no HTML injection (F5.3).
-  const t = tile(name); t.av.style.display = t.cam || t.sharing ? "none" : "grid";
-  t.el.classList.toggle("big", t.sharing);
-  t.nm.textContent = name + (t.mic ? "" : " (muted)") + (t.sharing ? " (sharing)" : "");
-}
-function setSharer(name) { for (const [n, t] of tiles) { t.sharing = n === name; paint(n); } }
-function logLine(text) {
-  const p = document.createElement("div"); p.textContent = text; $("log").append(p);
-}
-// Screen share: swaps the frame source; stopping (button or OS control) returns to camera (F6.2).
-async function toggleShare() {
-  if (display) return stopShare(true);
-  try { display = await navigator.mediaDevices.getDisplayMedia({video: true}); } catch (e) { return; }
-  video.srcObject = display; video.play();
-  display.getVideoTracks()[0].onended = () => stopShare(true);
-  ws.send(JSON.stringify({type: "share_start"}));
-}
-function stopShare(notify) {
-  if (!display) return;
-  display.getTracks().forEach(t => t.stop()); display = null;
-  video.srcObject = stream; if (stream) video.play();
-  if (notify && ws.readyState === 1) ws.send(JSON.stringify({type: "share_stop"}));
-}
-function connect() {
-  ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`); ws.binaryType = "arraybuffer";
-  ws.onopen = () => ws.send(JSON.stringify({type: "join", name: me, room: roomCode, token}));
-  ws.onmessage = e => typeof e.data === "string" ? onText(JSON.parse(e.data)) : onMedia(new Uint8Array(e.data));
-  ws.onclose = () => { // Auto reconnect with exponential backoff (F7.3).
-    if (quitting) return;
-    if (!joined) return;
-    setTimeout(connect, Math.min(1000 * 2 ** retry++, 15000));
-  };
-}
-function onText(m) {
-  if (m.type === "joined") {
-    retry = 0; joined = true; roomCode = m.room; $("code").textContent = " Room: " + m.room;
-    $("login").style.display = "none"; $("app").style.display = "grid";
-    const keep = new Set(m.members);
-    for (const [n, t] of tiles) if (!keep.has(n)) { t.el.remove(); tiles.delete(n); }
-    m.members.forEach(n => { const t = tile(n); [t.mic, t.cam] = m.states[n] || [true, true]; paint(n); });
-    setSharer(m.sharer); sendState();
-  } else if (m.type === "member_joined") { paint(m.name); sendState(); }
-  else if (m.type === "member_left") { tiles.get(m.name)?.el.remove(); tiles.delete(m.name); }
-  else if (m.type === "share") { setSharer(m.name); if (m.name !== me) stopShare(false); }
-  else if (m.type === "state") { const t = tile(m.name); t.mic = m.mic; t.cam = m.cam; paint(m.name); }
-  else if (m.type === "chat") {
-    const p = document.createElement("div");
-    p.textContent = `[${new Date(m.ts * 1000).toLocaleTimeString()}] ${m.sender}: ${m.text}`;
-    $("log").append(p); $("log").scrollTop = 1e9;
-  } else if (m.type === "error") {
-    if (!joined) $("err").textContent = m.detail;
-    else { logLine("! " + m.detail); if (m.code === "share_busy") stopShare(false); }
+  const tl = tiles.get(name); if (!tl) return;
+  tl.av.style.display = tl.cam || tl.sharing ? "none" : "grid";
+  tl.el.classList.toggle("big", tl.sharing);
+  tl.nm.replaceChildren();
+  const who = document.createElement("span"); who.className = "who";
+  who.textContent = name + (name === me ? ` (${t().you})` : "");
+  tl.nm.append(who);
+  if (tl.sharing) {
+    const tag = document.createElement("span"); tag.className = "tag share"; tag.textContent = t().sharing;
+    tl.nm.append(tag);
+  }
+  if (!tl.mic) {
+    const m = document.createElement("span"); m.className = "muted-ic"; m.title = t().muted;
+    m.innerHTML = icon("micOff", 15); tl.nm.append(m);
   }
 }
-// Incoming media frame: [kind][nameLen][name][payload]
-function onMedia(b) {
-  const name = new TextDecoder().decode(b.subarray(2, 2 + b[1])), body = b.subarray(2 + b[1]);
-  if (!tiles.has(name)) return;
-  if (b[0] === 1) {
-    const t = tiles.get(name), url = URL.createObjectURL(new Blob([body], {type: "image/jpeg"}));
-    const old = t.img.src; t.img.src = url; if (old) URL.revokeObjectURL(old);
-  } else if (actx) {
-    const pcm = new Int16Array(body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength));
-    const buf = actx.createBuffer(1, pcm.length, RATE);
-    buf.copyToChannel(Float32Array.from(pcm, v => v / 32768), 0);
-    const src = actx.createBufferSource(); src.buffer = buf; src.connect(actx.destination);
-    const at = Math.max(actx.currentTime + 0.1, nextPlay.get(name) || 0);
-    src.start(at); nextPlay.set(name, at + buf.duration);
-  }
+function setSharer(name) { for (const [n, tl] of tiles) { tl.sharing = n === name; paint(n); } paintControls(); }
+function updateGrid() {
+  const n = Math.max(1, tiles.size);
+  $("grid").className = "n" + Math.min(n, 8);
+  $("count").textContent = `${tiles.size || 1} / 8`;
 }
-function sendState() { if (ws.readyState === 1) ws.send(JSON.stringify({type: "state", mic, cam})); }
-function sendMedia(kind, payload) {
-  if (ws.readyState !== 1) return;
-  const out = new Uint8Array(1 + payload.byteLength); out[0] = kind; out.set(new Uint8Array(payload), 1);
-  ws.send(out);
+function markSpeaking(name, level) {
+  const tl = tiles.get(name); if (!tl || level < 0.045) return;
+  tl.el.classList.add("speaking");
+  clearTimeout(tl.speakTimer);
+  tl.speakTimer = setTimeout(() => tl.el.classList.remove("speaking"), 350);
+}
+
+/* ---------------- chat, toasts, banner ---------------- */
+function toast(text) {
+  const el = document.createElement("div"); el.className = "toast";
+  el.innerHTML = icon("check", 17);
+  const span = document.createElement("span"); span.textContent = text; el.append(span);
+  $("toasts").append(el);
+  setTimeout(() => el.remove(), 3600);
+}
+function sysLine(text) {
+  $("chatEmpty")?.remove();
+  const p = document.createElement("div"); p.className = "sys"; p.textContent = text;
+  $("log").append(p); $("log").scrollTop = 1e9;
+}
+function chatLine(sender, text, ts) {
+  $("chatEmpty")?.remove();
+  const mine = sender === me;
+  const box = document.createElement("div"); box.className = "msg" + (mine ? " mine" : "");
+  const meta = document.createElement("div"); meta.className = "meta";
+  const who = document.createElement("b"); who.textContent = mine ? t().you : sender;
+  const when = document.createElement("span");
+  when.textContent = new Date(ts * 1000).toLocaleTimeString(lang === "fa" ? "fa-IR" : "en-GB",
+    { hour: "2-digit", minute: "2-digit" });
+  meta.append(who, when);
+  const body = document.createElement("div"); body.textContent = text;
+  box.append(meta, body); $("log").append(box); $("log").scrollTop = 1e9;
+  if (!mine && $("chat").classList.contains("closed")) { unread++; paintControls(); }
+}
+function banner(text) {
+  const b = $("banner");
+  if (!text) { b.classList.remove("show"); return; }
+  b.innerHTML = `<span class="spinner"></span><span></span>`;
+  b.querySelector("span:last-child").textContent = text;
+  b.classList.add("show");
+}
+
+/* ---------------- controls ---------------- */
+function paintCtl(btn, iconName, label, state) {
+  btn.innerHTML = icon(iconName, 23) + `<span class="lbl"></span>`;
+  btn.querySelector(".lbl").textContent = label;
+  btn.classList.toggle("off", state === "off");
+  btn.classList.toggle("active", state === "active");
+  btn.title = label;
+}
+function paintControls() {
+  paintCtl($("mic"), mic ? "mic" : "micOff", t().mic, mic ? "" : "off");
+  $("mic").setAttribute("aria-pressed", String(mic));
+  $("mic").disabled = !stream?.getAudioTracks().length;
+  paintCtl($("cam"), cam ? "cam" : "camOff", t().cam, cam ? "" : "off");
+  $("cam").setAttribute("aria-pressed", String(cam));
+  $("cam").disabled = !stream?.getVideoTracks().length;
+  const someoneSharing = [...tiles].some(([n, tl]) => tl.sharing && n !== me);
+  paintCtl($("share"), "share", t().share, display ? "active" : "");
+  $("share").setAttribute("aria-pressed", String(!!display));
+  $("share").disabled = someoneSharing && !display;
+  const chatOpen = !$("chat").classList.contains("closed");
+  paintCtl($("chatBtn"), "chat", t().chat, chatOpen ? "active" : "");
+  $("chatBtn").setAttribute("aria-pressed", String(chatOpen));
+  if (unread > 0 && !chatOpen) {
+    const badge = document.createElement("span"); badge.className = "badge";
+    badge.textContent = unread > 9 ? "9+" : unread;
+    $("chatBtn").append(badge);
+  }
+  paintCtl($("leave"), "leave", t().leave, "");
+  paintPreview();
+}
+function setChat(open) {
+  $("chat").classList.toggle("closed", !open);
+  if (open) { unread = 0; $("log").scrollTop = 1e9; }
+  paintControls();
+}
+$("chatBtn").onclick = () => setChat($("chat").classList.contains("closed"));
+$("chatClose").onclick = () => setChat(false);
+if (innerWidth <= 900) $("chat").classList.add("closed");
+
+/* ---------------- media ---------------- */
+async function ensureMedia() {
+  if (mediaStarted) return;
+  mediaStarted = true;
+  actx = new AudioContext({ sampleRate: RATE }); await actx.resume();
+  await startMedia();
+  if (!stream) toast(t().noMedia);
+  paintControls();
 }
 async function startMedia() {
   // Degrade gracefully: audio+video, then audio only, then video only, then nothing (F3.3).
-  for (const c of [{audio: true, video: {width: 320, height: 240}}, {audio: true}, {video: true}]) {
+  for (const c of [{ audio: true, video: { width: 320, height: 240 } }, { audio: true }, { video: true }]) {
     try { stream = await navigator.mediaDevices.getUserMedia(c); break; } catch (e) {}
   }
-  if (!stream) return;
+  if (!stream) { mic = cam = false; return; }
   mic = stream.getAudioTracks().length > 0; cam = stream.getVideoTracks().length > 0;
   video.srcObject = stream; video.play();
+  if (!joined) $("preview").prepend(video);
   if (mic) {
     const src = actx.createMediaStreamSource(stream), node = actx.createScriptProcessor(4096, 1, 1);
     node.onaudioprocess = e => {
       if (!mic) return;
       const f = e.inputBuffer.getChannelData(0), pcm = new Int16Array(f.length);
-      for (let i = 0; i < f.length; i++) pcm[i] = Math.max(-1, Math.min(1, f[i])) * 32767;
+      let sum = 0;
+      for (let i = 0; i < f.length; i++) { pcm[i] = Math.max(-1, Math.min(1, f[i])) * 32767; sum += f[i] * f[i]; }
+      markSpeaking(me, Math.sqrt(sum / f.length));
       sendMedia(2, pcm.buffer);
     };
     const mute = actx.createGain(); mute.gain.value = 0; // Keeps the node alive, no echo.
@@ -148,33 +835,187 @@ function toggle(kind) {
   const tracks = kind === "mic" ? stream?.getAudioTracks() : stream?.getVideoTracks();
   if (!tracks?.length) return;
   const on = kind === "mic" ? (mic = !mic) : (cam = !cam);
-  tracks.forEach(t => t.enabled = on);
-  const t = tile(me); t.mic = mic; t.cam = cam; paint(me); sendState();
+  tracks.forEach(track => track.enabled = on);
+  const tl = tiles.get(me);
+  if (tl) { tl.mic = mic; tl.cam = cam; paint(me); }
+  sendState(); paintControls();
 }
-$("join").onclick = async () => {
-  me = $("name").value.trim(); roomCode = $("room").value; if (!me) return;
-  $("err").textContent = "";
-  if (!started) { // A rejected join can be retried without restarting devices.
-    started = true;
-    actx = new AudioContext({sampleRate: RATE}); await actx.resume();
-    tile(me); await startMedia();
+$("mic").onclick = () => toggle("mic");
+$("cam").onclick = () => toggle("cam");
+
+// Screen share: swaps the frame source; stopping (button or OS control) returns to camera (F6.2).
+async function toggleShare() {
+  if (display) return stopShare(true);
+  try { display = await navigator.mediaDevices.getDisplayMedia({ video: true }); } catch (e) { return; }
+  video.srcObject = display; video.play();
+  display.getVideoTracks()[0].onended = () => stopShare(true);
+  ws.send(JSON.stringify({ type: "share_start" }));
+  paintControls();
+}
+function stopShare(notify) {
+  if (!display) return;
+  display.getTracks().forEach(track => track.stop()); display = null;
+  video.srcObject = stream; if (stream) video.play();
+  if (notify && ws?.readyState === 1) ws.send(JSON.stringify({ type: "share_stop" }));
+  paintControls();
+}
+$("share").onclick = toggleShare;
+
+/* ---------------- connection ---------------- */
+function connect() {
+  ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`);
+  ws.binaryType = "arraybuffer";
+  ws.onopen = () => ws.send(JSON.stringify({ type: "join", name: me, room: roomCode, token }));
+  ws.onmessage = e => typeof e.data === "string" ? onText(JSON.parse(e.data)) : onMedia(new Uint8Array(e.data));
+  ws.onclose = () => { // Auto reconnect with exponential backoff (F7.3).
+    if (quitting) return;
+    if (!joined) {
+      joining = false; paintJoinButton(); restorePreview();
+      if (!joinFailed) showError(t().errConn);
+      return;
+    }
+    const wait = Math.min(1000 * 2 ** retry++, 15000);
+    let left = Math.round(wait / 1000);
+    banner(left > 1 ? t().reconnecting(left) : t().reconnectingNow);
+    clearInterval(reconnectTimer);
+    reconnectTimer = setInterval(() => {
+      left--;
+      banner(left > 0 ? t().reconnecting(left) : t().reconnectingNow);
+      if (left <= 0) clearInterval(reconnectTimer);
+    }, 1000);
+    setTimeout(connect, wait);
+  };
+}
+let joinFailed = false;
+function restorePreview() { if (stream && !joined) { $("preview").prepend(video); paintPreview(); } }
+const ERRORS = () => ({
+  name_taken: t().errTaken, room_full: t().errFull, rate_limited: t().errRate,
+  share_busy: t().errShareBusy, invalid_input: t().errRoom
+});
+function onText(m) {
+  if (m.type === "joined") {
+    const firstJoin = !joined;
+    retry = 0; joined = true; joining = false; roomCode = m.room;
+    banner(null);
+    $("code").textContent = m.room;
+    $("login").hidden = true; $("app").hidden = false;
+    const keep = new Set(m.members);
+    for (const [n, tl] of tiles) if (!keep.has(n)) { tl.el.remove(); tiles.delete(n); }
+    m.members.forEach(n => { const tl = tile(n); [tl.mic, tl.cam] = m.states[n] || [true, true]; paint(n); });
+    const mine = tiles.get(me); if (mine) { mine.mic = mic; mine.cam = cam; paint(me); }
+    setSharer(m.sharer); sendState(); updateGrid(); paintControls();
+    $("leaveBody").textContent = t().leaveBody(roomCode);
+    history.replaceState(null, "", `?room=${roomCode}`);
+    if (firstJoin && m.members.length === 1) toast(t().roomReady);
+  } else if (m.type === "member_joined") {
+    paint(m.name); updateGrid(); if (m.name !== me) sysLine(t().joinedRoom(m.name)); sendState();
+  } else if (m.type === "member_left") {
+    tiles.get(m.name)?.el.remove(); tiles.delete(m.name); updateGrid();
+    sysLine(t().leftRoom(m.name));
+  } else if (m.type === "share") {
+    setSharer(m.name); if (m.name !== me) stopShare(false);
+  } else if (m.type === "state") {
+    const tl = tile(m.name); tl.mic = m.mic; tl.cam = m.cam; paint(m.name);
+  } else if (m.type === "chat") {
+    chatLine(m.sender, m.text, m.ts);
+  } else if (m.type === "error") {
+    const text = ERRORS()[m.code] || t().errGeneric;
+    if (!joined) { joinFailed = true; joining = false; paintJoinButton(); restorePreview(); showError(text); }
+    else { toast(text); if (m.code === "share_busy") stopShare(false); }
   }
+}
+// Incoming media frame: [kind][nameLen][name][payload]
+function onMedia(b) {
+  const name = new TextDecoder().decode(b.subarray(2, 2 + b[1])), body = b.subarray(2 + b[1]);
+  if (!tiles.has(name)) return;
+  if (b[0] === 1) {
+    const tl = tiles.get(name), url = URL.createObjectURL(new Blob([body], { type: "image/jpeg" }));
+    const old = tl.img.src; tl.img.src = url; if (old) URL.revokeObjectURL(old);
+  } else if (actx) {
+    const pcm = new Int16Array(body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength));
+    let sum = 0;
+    for (let i = 0; i < pcm.length; i += 8) { const v = pcm[i] / 32768; sum += v * v; }
+    markSpeaking(name, Math.sqrt(sum / Math.ceil(pcm.length / 8)));
+    const buf = actx.createBuffer(1, pcm.length, RATE);
+    buf.copyToChannel(Float32Array.from(pcm, v => v / 32768), 0);
+    const src = actx.createBufferSource(); src.buffer = buf; src.connect(actx.destination);
+    const at = Math.max(actx.currentTime + 0.1, nextPlay.get(name) || 0);
+    src.start(at); nextPlay.set(name, at + buf.duration);
+  }
+}
+function sendState() { if (ws?.readyState === 1) ws.send(JSON.stringify({ type: "state", mic, cam })); }
+function sendMedia(kind, payload) {
+  if (ws?.readyState !== 1) return;
+  const out = new Uint8Array(1 + payload.byteLength); out[0] = kind; out.set(new Uint8Array(payload), 1);
+  ws.send(out);
+}
+
+/* ---------------- join / leave / invite / chat ---------------- */
+$("joinForm").onsubmit = async e => {
+  e.preventDefault();
+  me = $("name").value.trim();
+  roomCode = $("room").value.replace(/\s+/g, "").toUpperCase();
+  clearError();
+  if (!me || me.length > 32) { $("name").classList.add("invalid"); showError(t().errName); $("name").focus(); return; }
+  if (roomCode && !/^[A-Z0-9]{1,32}$/.test(roomCode)) {
+    $("room").classList.add("invalid"); showError(t().errRoom); $("room").focus(); return;
+  }
+  localStorage.setItem("meetp-name", me);
+  joining = true; joinFailed = false; paintJoinButton();
+  tile(me); // Creates my tile; the preview video element moves into it.
+  await ensureMedia(); // A rejected join can be retried without restarting devices.
+  const mine = tiles.get(me); mine.mic = mic; mine.cam = cam; paint(me);
   connect();
 };
 $("room").value = new URLSearchParams(location.search).get("room") || ""; // Invite link (F1.2)
-$("copy").onclick = async () => {
+$("name").value = localStorage.getItem("meetp-name") || "";
+
+async function copyText(text, doneText) {
+  try { await navigator.clipboard.writeText(text); toast(doneText); }
+  catch (e) { toast(text); }
+}
+$("copyCode").onclick = () => copyText(roomCode, t().copiedCode(roomCode));
+$("invite").onclick = async () => {
   const link = `${location.origin}/?room=${roomCode}`;
-  try { await navigator.clipboard.writeText(link); logLine("Invite link copied: " + link); }
-  catch (e) { logLine("Invite link: " + link); }
+  if (navigator.share) {
+    try { await navigator.share({ title: "Meet-P", text: t().invite, url: link }); return; }
+    catch (e) { if (e.name === "AbortError") return; }
+  }
+  copyText(link, t().copiedLink);
 };
-$("mic").onclick = () => toggle("mic");
-$("cam").onclick = () => toggle("cam");
-$("share").onclick = toggleShare;
-$("leave").onclick = () => { // Clean exit releases devices (F7.1).
-  quitting = true; ws.send(JSON.stringify({type: "leave"}));
-  stream?.getTracks().forEach(t => t.stop()); actx.close(); location.reload();
+$("leave").onclick = () => $("leaveModal").classList.add("show");
+$("leaveCancel").onclick = () => $("leaveModal").classList.remove("show");
+$("leaveModal").addEventListener("click", e => {
+  if (e.target === $("leaveModal")) $("leaveModal").classList.remove("show");
+});
+$("leaveConfirm").onclick = () => { // Clean exit releases devices (F7.1).
+  quitting = true;
+  try { ws.send(JSON.stringify({ type: "leave" })); } catch (e) {}
+  stream?.getTracks().forEach(track => track.stop());
+  display?.getTracks().forEach(track => track.stop());
+  actx?.close();
+  location.href = location.pathname;
 };
-$("msg").onkeydown = e => {
-  if (e.key === "Enter" && e.target.value.trim()) { ws.send(JSON.stringify({type: "chat", text: e.target.value})); e.target.value = ""; }
+$("chatForm").onsubmit = e => {
+  e.preventDefault();
+  const text = $("msg").value.trim();
+  if (!text || ws?.readyState !== 1) return;
+  ws.send(JSON.stringify({ type: "chat", text }));
+  $("msg").value = "";
 };
-</script></body></html>
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") $("leaveModal").classList.remove("show");
+  if (!joined || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (/INPUT|TEXTAREA/.test(document.activeElement?.tagName || "")) return;
+  const k = e.key.toLowerCase();
+  if (k === "m") toggle("mic");
+  else if (k === "v") toggle("cam");
+  else if (k === "c") setChat($("chat").classList.contains("closed"));
+});
+
+applyLang();
+paintPreview();
+if (innerWidth > 900) ($("name").value ? $("room") : $("name")).focus();
+</script>
+</body>
+</html>
