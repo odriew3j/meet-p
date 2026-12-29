@@ -6,7 +6,7 @@
 
 Client-server online meeting system for a Computer Networks course. Users join a room by code, see and hear each other, chat and share their screen. All traffic, including media, goes through a server written for this project (Python, `asyncio` and `websockets`). The focus is the network side: application protocol, transport choices, connection management, basic security and traffic analysis.
 
-Team: _(write the names of the team members here, maximum 2)_
+Team (Group 1): Mohammad Mousavi (محمد موسوی), Sajjad Hashemi (سجاد هاشمی)
 
 ## Features
 

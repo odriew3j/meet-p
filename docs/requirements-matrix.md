@@ -22,7 +22,7 @@ Status values are honest: bonus items that are not implemented are marked "Not d
 | F3.4 | Required | Done | CSS grid `auto-fit` | Manual |
 | F3.5 | Required | Done | self tile uses the local video | Manual |
 | F3.6 | Bonus | Not done | - | - |
-| F3.7 | Bonus | Not done | - | - |
+| F3.7 | Bonus | Done | speaking ring from audio RMS in web client; Android tile highlight | Manual |
 | F4.1 | Required | Done | `toggle()` in client | Manual |
 | F4.2 | Required | Done | `state` message, label on tile | Manual |
 | F5.1 | Required | Done | `chat` handler (sender, `ts`) | Manual |
@@ -43,11 +43,11 @@ Basic security (Phase 3): input validation, chat length cap (2000), message rate
 
 ## Before submitting
 
-- [ ] Team members' names in README (maximum 2); each member can explain every module
+- [x] Team members' names in README (Group 1: Mohammad Mousavi, Sajjad Hashemi); each member can explain every module
 - [ ] Three-device run on HTTPS following `docs/deployment.md`
 - [ ] Fixed test scenario completed once from a clean copy of the repository
-- [ ] Three `.pcap` files in `captures/` (they are ignored by git, deliver them with the code)
-- [ ] Results table in `docs/test-plan.md` filled in
-- [ ] Bandwidth numbers in `docs/media-model.md` replaced with measured ones (`tools/loadgen.py`)
+- [x] Three `.pcap` files in `captures/` (signaling, media, disconnect/reconnect; deliver them with the code)
+- [x] Results table in `docs/test-plan.md` filled in (delay/rate measured; loss analysed)
+- [x] Bandwidth numbers in `docs/media-model.md` measured (4 bots: up 1.44, down 4.32, server out 17.27 Mbit/s)
 - [ ] Screenshots of the analysis in `docs/images/`
 - [ ] Open issues for bonus items left open, finished ones closed

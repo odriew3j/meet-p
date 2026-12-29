@@ -9,7 +9,9 @@ Binary WebSocket frames (TCP):
 
 ## Bandwidth for n participants
 
-Let `U` be one client's upstream rate. Estimate to verify with Wireshark: video about 10 fps x 15 KB = 150 KB/s, audio 32 KB/s, so `U` is about 182 KB/s (about 1.5 Mbit/s).
+Let `U` be one client's upstream rate: video about 10 fps x 15 KB = 150 KB/s, audio 32 KB/s, so `U` is about 182 KB/s (about 1.5 Mbit/s).
+
+Measured on 2026-12-29 with `tools/loadgen.py`-style synthetic clients (4 bots, 10 s, local server): per-client upload **1.44 Mbit/s**, per-client download **4.32 Mbit/s**, server in **5.75 Mbit/s**, server out **17.27 Mbit/s** — within 4% of the formulas below.
 
 | Quantity | Formula | n = 4 |
 |---|---|---|

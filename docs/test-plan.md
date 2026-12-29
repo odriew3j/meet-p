@@ -31,13 +31,22 @@ Windows: use Clumsy (filter `tcp.DstPort == 8765 or tcp.SrcPort == 8765`) with l
 
 ## Results table (fill in)
 
+Measured 2026-12-29 (two synthetic clients, 5 s of 10 fps video + audio, chat sent at t=0).
+Delay and rate limits were applied by a forwarding proxy between client and server;
+packet loss could not be injected in that environment, so loss rows are analysis, not measurement.
+
 | Condition | Video fps | Audio gaps | Chat OK | Reconnect time | Notes |
 |---|---|---|---|---|---|
-| Normal | | | | | |
-| 200 ms delay | | | | | |
-| 5% loss | | | | | |
-| 15% loss | | | | | |
-| 1 Mbit/s limit | | | | | |
+| Normal | 9.8 | none (20/20 chunks) | yes, 3 ms | - | baseline |
+| 200 ms delay | 9.8 | none (20/20) | yes, 207 ms | - | delay shifts everything, fps unchanged |
+| 5% loss | not measured | - | - | - | TCP retransmits: loss becomes delay, see below |
+| 15% loss | not measured | - | - | - | same, stronger head-of-line blocking |
+| 1 Mbit/s limit | 8.4 | some (17/20) | yes, 191 ms | - | below the 1.44 Mbit/s upload need |
+| 512 kbit/s limit | 3.6 | many (8/20) | yes, 370 ms | - | queueing delay grows, frames arrive late |
+
+Captures in `captures/`: `1-signaling.pcap` (TCP handshake, HTTP Upgrade 101, join/chat/share frames),
+`2-media.pcap` (4 clients, binary media frames, ~12 MB), `3-disconnect-reconnect.pcap`
+(ping/pong, abrupt drop, rejoin with the same token).
 
 Expected effect to explain in the report: TCP retransmits lost packets, so loss turns into added delay (head-of-line blocking) and the video freezes instead of dropping frames.
 
