@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Run Meet-P locally on a LAN (access point or hotspot).
 
-- Creates a self-signed certificate (cert.pem and key.pem) if missing,
-  using openssl first and the cryptography library as a fallback.
-- Prints the machine's local IPs and the https://IP:8765 links.
-- Starts the server over TLS so browser camera and microphone work.
+- Picks the active Wi-Fi/Ethernet adapter (not VMware/VPN/gateway addresses)
+  and prints ONE primary https://IP:8765 link, with subnet and gateway.
+- Creates a self-signed certificate covering that IP if needed.
+- Checks port 8765 and the Windows Firewall rule before starting.
+- Starts the server over TLS, then self-tests HTTPS on the Wi-Fi IP.
 
 Usage:
     python scripts/run_local.py           start the server
-    python scripts/run_local.py --check   only create the cert and print links
+    python scripts/run_local.py --check   diagnose only; do not start
 """
 
 from __future__ import annotations
@@ -17,31 +18,52 @@ import ipaddress
 import os
 import re
 import socket
+import ssl
 import subprocess
 import sys
-from dataclasses import dataclass
+import time
+import urllib.request
+from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CERT = ROOT / "cert.pem"
 KEY = ROOT / "key.pem"
 PORT = int(os.getenv("MEETP_PORT", "8765"))
+FIREWALL_RULE = f"Meet-P Local {PORT}"
 
 
 @dataclass(frozen=True)
 class InterfaceAddress:
     interface: str
     ip: str
+    netmask: str = ""
+    gateway: str = ""
+    ssid: str = ""
 
     @property
     def is_virtual(self) -> bool:
         return is_virtual_interface(self.interface)
 
     @property
+    def is_wifi(self) -> bool:
+        name = self.interface.lower()
+        return any(w in name for w in ("wi-fi", "wifi", "wlan", "wireless", "wlp"))
+
+    @property
+    def network(self) -> str:
+        if not self.netmask:
+            return ""
+        try:
+            return str(ipaddress.ip_network(f"{self.ip}/{self.netmask}", strict=False))
+        except ValueError:
+            return ""
+
+    @property
     def note(self) -> str:
         notes = []
         if self.is_virtual:
-            notes.append("virtual/VPN - usually NOT the phone Wi-Fi")
+            notes.append("virtual/VPN - NOT reachable from the phone")
         if self.ip.endswith(".1"):
             notes.append("often the gateway/hotspot itself, not this laptop")
         return "; ".join(notes)
@@ -53,6 +75,7 @@ VIRTUAL_MARKERS = (
     "wsl", "zerotier", "hamachi", "nordlynx", "proton", "anyconnect",
     "fortinet", "globalprotect", "checkpoint", "sonicwall", "loopback",
     "bluetooth", "virtual adapter", "virtual ethernet", "host-only",
+    "pdanet", "local area connection*",
 )
 
 
@@ -76,51 +99,76 @@ def _valid_ipv4(ip: str) -> bool:
 
 
 def parse_ipconfig(output: str) -> list[InterfaceAddress]:
-    """Parse Windows ipconfig output, keeping each adapter's name."""
+    """Parse Windows ipconfig: adapter, IPv4, subnet mask and gateway.
+
+    Disconnected adapters (no IPv4) are naturally skipped.
+    """
     result: list[InterfaceAddress] = []
     current = "Unknown adapter"
+    pending: dict[str, str] = {}
+
+    def flush() -> None:
+        ip = pending.get("ip", "")
+        if ip and _valid_ipv4(ip):
+            result.append(InterfaceAddress(
+                current, ip, pending.get("netmask", ""), pending.get("gateway", "")))
+        pending.clear()
+
     for line in output.splitlines():
-        heading = re.match(
-            r"^(?:Wireless LAN adapter|Ethernet adapter|Unknown adapter|PPP adapter)\s+(.+):\s*$",
-            line.strip(), re.IGNORECASE,
-        ) or re.match(r"^(.+):\s*$", line.strip())
-        if line and not line[0].isspace() and heading:
-            current = heading.group(1).strip()
+        if line and not line[0].isspace():
+            heading = re.match(
+                r"^(?:Wireless LAN adapter|Ethernet adapter|Unknown adapter|PPP adapter)\s+(.+):\s*$",
+                line.strip(), re.IGNORECASE,
+            )
+            if heading:
+                flush()
+                current = heading.group(1).strip()
+                continue
+        m = re.search(r"IPv4 Address[^:]*:\s*([0-9.]+)", line, re.IGNORECASE)
+        if m:
+            pending["ip"] = m.group(1)
             continue
-        match = re.search(r"IPv4 Address[^:]*:\s*([0-9.]+)", line, re.IGNORECASE)
-        if match and _valid_ipv4(match.group(1)):
-            result.append(InterfaceAddress(current, match.group(1)))
+        m = re.search(r"Subnet Mask[^:]*:\s*([0-9.]+)", line, re.IGNORECASE)
+        if m:
+            pending["netmask"] = m.group(1)
+            continue
+        m = re.search(r"Default Gateway[^:]*:\s*([0-9.]+)", line, re.IGNORECASE)
+        if m:
+            pending["gateway"] = m.group(1)
+    flush()
     return result
 
 
-def _windows_interfaces() -> list[InterfaceAddress]:
-    # Get-NetIPAddress gives the real adapter alias for every IPv4 address.
-    command = (
-        "Get-NetIPAddress -AddressFamily IPv4 | "
-        "Where-Object { $_.IPAddress -notlike '169.254.*' -and "
-        "$_.IPAddress -ne '127.0.0.1' } | "
-        'ForEach-Object { "$($_.InterfaceAlias)`t$($_.IPAddress)" }'
-    )
+def _windows_ssid() -> str:
     try:
-        proc = subprocess.run(
-            ["powershell", "-NoProfile", "-Command", command],
-            capture_output=True, text=True, timeout=15,
-        )
-        found = []
+        proc = subprocess.run(["netsh", "wlan", "show", "interfaces"],
+                              capture_output=True, text=True, timeout=10)
         for line in proc.stdout.splitlines():
-            if "\t" in line:
-                name, ip = line.split("\t", 1)
-                if _valid_ipv4(ip.strip()):
-                    found.append(InterfaceAddress(name.strip(), ip.strip()))
-        if found:
-            return found
+            m = re.match(r"\s*SSID\s*:\s*(.+)$", line)
+            if m and "BSSID" not in line:
+                return m.group(1).strip()
     except (OSError, subprocess.TimeoutExpired):
         pass
+    return ""
+
+
+def _windows_interfaces() -> list[InterfaceAddress]:
+    # ipconfig is the ground truth the user sees: adapter, IP, mask, gateway.
     try:
         proc = subprocess.run(["ipconfig"], capture_output=True, text=True, timeout=15)
-        return parse_ipconfig(proc.stdout)
+        found = parse_ipconfig(proc.stdout)
     except (OSError, subprocess.TimeoutExpired):
-        return []
+        found = []
+    if found:
+        ssid = _windows_ssid()
+        if ssid:
+            found = [
+                InterfaceAddress(i.interface, i.ip, i.netmask, i.gateway,
+                                 ssid if i.is_wifi else i.ssid)
+                for i in found
+            ]
+        return found
+    return []
 
 
 def _posix_interfaces() -> list[InterfaceAddress]:
@@ -131,9 +179,11 @@ def _posix_interfaces() -> list[InterfaceAddress]:
         )
         found = []
         for line in proc.stdout.splitlines():
-            match = re.match(r"^\d+:\s+(\S+)\s+inet\s+([0-9.]+)/", line)
-            if match and _valid_ipv4(match.group(2)):
-                found.append(InterfaceAddress(match.group(1), match.group(2)))
+            m = re.match(r"^\d+:\s+(\S+)\s+inet\s+([0-9.]+)/(\d+)", line)
+            if m and _valid_ipv4(m.group(2)):
+                prefix = int(m.group(3))
+                netmask = str(ipaddress.ip_network(f"0.0.0.0/{prefix}").netmask)
+                found.append(InterfaceAddress(m.group(1), m.group(2), netmask))
         if found:
             return found
     except (OSError, subprocess.TimeoutExpired):
@@ -150,38 +200,45 @@ def _fallback_interfaces() -> list[InterfaceAddress]:
                 ips.add(sock.getsockname()[0])
         except OSError:
             pass
-    try:
-        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
-            ips.add(info[4][0])
-    except OSError:
-        pass
     return [InterfaceAddress("Unknown adapter", ip) for ip in sorted(ips) if _valid_ipv4(ip)]
 
 
+def _rank(item: InterfaceAddress) -> tuple:
+    """Active real Wi-Fi with a gateway first; virtual/gateway-like last."""
+    return (
+        1 if item.is_virtual else 0,
+        0 if item.is_wifi else 1,
+        0 if item.gateway else 1,
+        1 if item.ip.endswith(".1") else 0,
+        item.interface.lower(),
+    )
+
+
 def interface_addresses() -> list[InterfaceAddress]:
-    """IPv4 addresses with adapter names, real Wi-Fi/Ethernet first."""
     found = _windows_interfaces() if os.name == "nt" else _posix_interfaces()
     if not found:
         found = _fallback_interfaces()
     unique: dict[str, InterfaceAddress] = {}
     for item in found:
-        # Prefer a named real adapter if the same IP appears twice.
         old = unique.get(item.ip)
-        if old is None or (old.is_virtual and not item.is_virtual):
+        if old is None or _rank(item) < _rank(old):
             unique[item.ip] = item
+    return sorted(unique.values(), key=_rank)
 
-    def rank(item: InterfaceAddress) -> tuple[int, int, str]:
-        name = item.interface.lower()
-        likely_lan = any(word in name for word in ("wi-fi", "wifi", "wlan", "ethernet", "en0", "wlp", "eth"))
-        return (1 if item.is_virtual else 0, 0 if likely_lan else 1, item.interface.lower())
 
-    return sorted(unique.values(), key=rank)
+def primary_address(addresses: list[InterfaceAddress]) -> InterfaceAddress | None:
+    """The one address classmates should use: real, non-virtual, not .1."""
+    for item in addresses:
+        if not item.is_virtual and not item.ip.endswith(".1"):
+            return item
+    return addresses[0] if addresses else None
 
 
 def local_ips() -> list[str]:
-    """Local (non-loopback) IPv4 addresses of this machine."""
     return [item.ip for item in interface_addresses()]
 
+
+# ---------------------------------------------------------------- certificate
 
 def make_cert_openssl(ips: list[str]) -> bool:
     san = ",".join([*(f"IP:{ip}" for ip in ips), "IP:127.0.0.1", "DNS:localhost"])
@@ -190,7 +247,6 @@ def make_cert_openssl(ips: list[str]) -> bool:
         "-keyout", str(KEY), "-out", str(CERT),
         "-days", "30", "-nodes", "-subj", "/CN=meetp-local",
     ]
-    # Newer openssl supports -addext; retry without SAN if it fails.
     for cmd in (base + ["-addext", f"subjectAltName={san}"], base):
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True)
@@ -218,33 +274,26 @@ def make_cert_cryptography(ips: list[str]) -> bool:
     san.append(x509.DNSName("localhost"))
     cert = (
         x509.CertificateBuilder()
-        .subject_name(name)
-        .issuer_name(name)
-        .public_key(key.public_key())
+        .subject_name(name).issuer_name(name).public_key(key.public_key())
         .serial_number(x509.random_serial_number())
         .not_valid_before(now - datetime.timedelta(days=1))
         .not_valid_after(now + datetime.timedelta(days=30))
         .add_extension(x509.SubjectAlternativeName(san), critical=False)
         .sign(key, hashes.SHA256())
     )
-    KEY.write_bytes(
-        key.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.TraditionalOpenSSL,
-            serialization.NoEncryption(),
-        )
-    )
+    KEY.write_bytes(key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.TraditionalOpenSSL,
+        serialization.NoEncryption()))
     CERT.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
     return True
 
 
 def _cert_covers(ips: list[str]) -> bool:
-    """True when the existing certificate lists every current IP in its SAN."""
     try:
         proc = subprocess.run(
             ["openssl", "x509", "-in", str(CERT), "-noout", "-text"],
-            capture_output=True, text=True, timeout=10,
-        )
+            capture_output=True, text=True, timeout=10)
         if proc.returncode == 0:
             return all(ip in proc.stdout for ip in ips)
     except (OSError, subprocess.TimeoutExpired):
@@ -262,65 +311,170 @@ def _cert_covers(ips: list[str]) -> bool:
 
 def ensure_cert(ips: list[str]) -> bool:
     if CERT.exists() and KEY.exists() and _cert_covers(ips):
-        print("Certificate already exists: cert.pem and key.pem")
+        print("Certificate already exists and covers the current IP.")
         return True
     if CERT.exists() and KEY.exists():
-        print("Existing certificate does not cover the current IP addresses; recreating it ...")
+        print("Existing certificate does not cover the current IP; recreating it ...")
     print("Creating a self-signed certificate (cert.pem and key.pem) ...")
     if make_cert_openssl(ips) or make_cert_cryptography(ips):
         print("Certificate created.")
         return True
     print(
         "Error: neither openssl nor the cryptography library was found.\n"
-        "Install one of them and run again:\n"
-        "  pip install cryptography\n"
-        "or install OpenSSL from https://slproweb.com/products/Win32OpenSSL.html.",
-        file=sys.stderr,
-    )
+        "Install one and run again:\n"
+        "  pip install --index-url https://mirror-pypi.runflare.com/simple cryptography",
+        file=sys.stderr)
     return False
 
 
-def print_guide(addresses: list[InterfaceAddress]) -> None:
+# ------------------------------------------------------------------ diagnostics
+
+def port_owner() -> str:
+    """Describe who listens on PORT (Windows PID/process), or '' if free."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            sock.bind(("0.0.0.0", PORT))
+            return ""
+        except OSError:
+            pass
+    if os.name == "nt":
+        cmd = (
+            f"Get-NetTCPConnection -LocalPort {PORT} -State Listen -ErrorAction SilentlyContinue | "
+            "Select-Object -First 1 | ForEach-Object { "
+            "$p = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue; "
+            "\"PID $($_.OwningProcess) ($($p.ProcessName))\" }"
+        )
+        try:
+            proc = subprocess.run(["powershell", "-NoProfile", "-Command", cmd],
+                                  capture_output=True, text=True, timeout=15)
+            if proc.stdout.strip():
+                return proc.stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return "another program"
+
+
+def check_port() -> bool:
+    owner = port_owner()
+    if not owner:
+        print(f"Port {PORT}: free.")
+        return True
+    print(f"Port {PORT}: ALREADY IN USE by {owner}.")
+    print("An older Meet-P server is probably still running (maybe without")
+    print("HTTPS, which makes the https:// links fail). Stop it, then re-run:")
+    print("  PowerShell:")
+    print(f"    Get-NetTCPConnection -LocalPort {PORT} | Select-Object OwningProcess")
+    print("    Stop-Process -Id <OwningProcess>")
+    print("  Or close the old terminal window that is running the server.")
+    return False
+
+
+def ensure_firewall() -> None:
+    """Windows: make sure inbound TCP PORT is allowed; elevate if needed."""
+    if os.name != "nt":
+        return
+    show = ["netsh", "advfirewall", "firewall", "show", "rule", f"name={FIREWALL_RULE}"]
+    try:
+        proc = subprocess.run(show, capture_output=True, text=True, timeout=15)
+        if proc.returncode == 0 and FIREWALL_RULE in proc.stdout:
+            print(f"Windows Firewall: rule '{FIREWALL_RULE}' already exists.")
+            return
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    add_args = (
+        f'advfirewall firewall add rule name="{FIREWALL_RULE}" dir=in '
+        f"action=allow protocol=TCP localport={PORT} profile=any"
+    )
+    print(f"Windows Firewall: adding inbound rule for TCP {PORT} ...")
+    try:
+        proc = subprocess.run(["netsh", *add_args.split()],
+                              capture_output=True, text=True, timeout=20)
+        if proc.returncode == 0:
+            print("Windows Firewall: rule added.")
+            return
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    # Needs admin: ask Windows for elevation (UAC prompt).
+    print("Windows Firewall: administrator approval is needed; approve the UAC prompt.")
+    ps = (f"Start-Process netsh -ArgumentList '{add_args}' -Verb RunAs -Wait")
+    try:
+        subprocess.run(["powershell", "-NoProfile", "-Command", ps], timeout=120)
+        proc = subprocess.run(show, capture_output=True, text=True, timeout=15)
+        if FIREWALL_RULE in proc.stdout:
+            print("Windows Firewall: rule added.")
+            return
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    print("Windows Firewall: could not add the rule automatically.")
+    print("Run this once in an Administrator PowerShell:")
+    print(f"  netsh {add_args}")
+    print("Also set the Wi-Fi network profile to Private (Settings > Network).")
+
+
+def self_test(ip: str) -> bool:
+    """HTTPS GET on the Wi-Fi IP exactly as a classmate's browser would."""
+    url = f"https://{ip}:{PORT}/fa"
+    ctx = ssl._create_unverified_context()
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(url, timeout=2, context=ctx) as resp:
+                ok = resp.status == 200
+                print(f"Self-test {url} -> HTTP {resp.status} "
+                      f"({'OK' if ok else 'unexpected'})", flush=True)
+                return ok
+        except Exception:
+            time.sleep(0.5)
+    print(f"Self-test {url} -> FAILED (server did not answer on this IP)")
+    return False
+
+
+def print_guide(addresses: list[InterfaceAddress],
+                primary: InterfaceAddress | None) -> None:
     print()
     print("=" * 72)
-    print("Meet-P local server is ready.")
-    print("The server listens on 0.0.0.0 (all network interfaces).")
+    if primary is None:
+        print("No active Wi-Fi/Ethernet IP found. Join the access point or")
+        print("hotspot first, then run this again.")
+        print("=" * 72)
+        return
+    print("Meet-P local server")
+    print(f"  Adapter : {primary.interface}" + (f"  (SSID: {primary.ssid})" if primary.ssid else ""))
+    print(f"  Laptop  : {primary.ip}" + (f"   Subnet: {primary.network}" if primary.network else ""))
+    if primary.gateway:
+        print(f"  Gateway : {primary.gateway}")
     print()
-    print("Pick the link for the SAME network the phone is connected to.")
-    print("The adapter name is shown first; virtual/VPN adapters are listed last")
-    print("and are usually not reachable from the phone.")
+    print(">>> GIVE THIS LINK TO EVERYONE:")
+    print(f">>>     https://{primary.ip}:{PORT}")
     print()
-    for item in addresses:
-        suffix = f"   [{item.note}]" if item.note else ""
-        print(f"    {item.interface}: https://{item.ip}:{PORT}{suffix}")
-    print(f"    This laptop only: https://localhost:{PORT}")
-    if not addresses:
-        print("    (No local IP found; join a Wi-Fi network and run again)")
+    print("Every phone/laptop must be on the SAME Wi-Fi (same SSID) and get")
+    print(f"an IP in the same subnet ({primary.network or 'same first three numbers'}).")
+    print("If a classmate's IP is in a different subnet, the access point is")
+    print("separating clients; use the fallback below.")
+    others = [a for a in addresses if a is not primary]
+    if others:
+        print()
+        print("Other addresses on this laptop (do NOT give these out):")
+        for item in others:
+            suffix = f"   [{item.note}]" if item.note else ""
+            print(f"    {item.interface}: {item.ip}{suffix}")
     print()
-    print("How to choose:")
-    print("- Access point: use the laptop IP on that access point's Wi-Fi/Ethernet.")
-    print("- Phone hotspot: the phone is the gateway (often the .1 address).")
-    print("  Use the LAPTOP's IP on the hotspot network, not the phone/gateway .1.")
-    print("- Do not use VMware, VirtualBox, Hyper-V, VPN or Tailscale addresses")
-    print("  unless the phone is deliberately on that same virtual network.")
-    print("- If none of the links opens, compare with `ipconfig` on Windows and")
-    print("  check the phone and laptop really share one Wi-Fi/hotspot network.")
+    print("Troubleshooting if the link does not open on a phone:")
+    print("1. Same SSID on phone and laptop; turn OFF mobile data and any VPN")
+    print("   on the phone (Android may route around the local network).")
+    print(f"2. From another laptop on the same Wi-Fi:  ping {primary.ip}")
+    print("   No reply = client isolation or different subnets on the AP.")
+    print("3. Browser warning is normal: Advanced -> Proceed (self-signed).")
+    print("4. Fallback that always works: turn on Windows Mobile Hotspot on")
+    print("   THIS laptop (Settings > Network & internet > Mobile hotspot),")
+    print("   connect everyone to it, stop this server (Ctrl+C) and re-run")
+    print("   run-local.bat; give out the new link it prints.")
     print()
-    print("The browser will show a certificate warning; click Advanced, then Proceed")
-    print("so the page opens and camera and microphone work.")
     print("Announce the room code out loud so everyone joins the same room.")
     print("To stop the server: Ctrl+C")
     print("=" * 72)
     print()
-
-
-def port_is_free() -> bool:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        try:
-            sock.bind(("0.0.0.0", PORT))
-        except OSError:
-            return False
-    return True
 
 
 def ensure_dependencies() -> bool:
@@ -331,12 +485,9 @@ def ensure_dependencies() -> bool:
         pass
     print("The websockets library is missing; installing from requirements.txt ...")
     proc = subprocess.run(
-        [sys.executable, "-m", "pip", "install", "-r", str(ROOT / "requirements.txt")]
-    )
+        [sys.executable, "-m", "pip", "install", "-r", str(ROOT / "requirements.txt")])
     if proc.returncode == 0:
         return True
-    # The system Python may block direct installs (PEP 668);
-    # create a virtualenv, install there, and re-run with that Python.
     if os.getenv("MEETP_LOCAL_REEXEC"):
         return False
     venv_python = ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
@@ -345,53 +496,61 @@ def ensure_dependencies() -> bool:
         if subprocess.run([sys.executable, "-m", "venv", str(ROOT / ".venv")]).returncode != 0:
             return False
     proc = subprocess.run(
-        [str(venv_python), "-m", "pip", "install", "-r", str(ROOT / "requirements.txt")]
-    )
+        [str(venv_python), "-m", "pip", "install", "-r", str(ROOT / "requirements.txt")])
     if proc.returncode != 0:
         return False
     env = dict(os.environ, MEETP_LOCAL_REEXEC="1")
-    os.execve(str(venv_python), [str(venv_python), str(Path(__file__).resolve()), *sys.argv[1:]], env)
-    return True  # pragma: no cover - execve replaces this process
+    os.execve(str(venv_python),
+              [str(venv_python), str(Path(__file__).resolve()), *sys.argv[1:]], env)
+    return True
 
 
 def main() -> int:
     try:
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
     except (AttributeError, ValueError):
         pass
     os.chdir(ROOT)
+    check_only = "--check" in sys.argv
     addresses = interface_addresses()
-    ips = [item.ip for item in addresses]
-    if not ensure_cert(ips):
+    primary = primary_address(addresses)
+    print_guide(addresses, primary)
+    if primary is None:
         return 1
-    print_guide(addresses)
-    if "--check" not in sys.argv and not port_is_free():
-        print(
-            f"Error: port {PORT} is already in use. An older Meet-P server is "
-            "probably still running (possibly without HTTPS, which would make "
-            "the https:// links fail). Stop it first, then run this again.\n"
-            "Windows PowerShell:\n"
-            f"  Get-NetTCPConnection -LocalPort {PORT} | Select-Object OwningProcess\n"
-            "  Stop-Process -Id <OwningProcess>",
-            file=sys.stderr,
-        )
+    if not check_port():
         return 1
-    if "--check" in sys.argv:
+    ensure_firewall()
+    if not ensure_cert([primary.ip]):
+        return 1
+    if check_only:
         print("Check finished; the server was not started (--check).")
         return 0
     if not ensure_dependencies():
-        print("Error: installing dependencies failed; check your internet connection or pip.", file=sys.stderr)
+        print("Error: installing dependencies failed.", file=sys.stderr)
         return 1
     env = dict(os.environ)
     env["MEETP_TLS_CERT"] = str(CERT)
     env["MEETP_TLS_KEY"] = str(KEY)
     env.setdefault("MEETP_HOST", "0.0.0.0")
     env["MEETP_PORT"] = str(PORT)
+    proc = subprocess.Popen([sys.executable, "-m", "meetp.server"], env=env, cwd=ROOT)
     try:
-        proc = subprocess.run([sys.executable, "-m", "meetp.server"], env=env, cwd=ROOT)
-        return proc.returncode
+        if self_test(primary.ip):
+            print("Server is up. Classmates can open the link above now.")
+        elif self_test("127.0.0.1"):
+            print("Server itself is OK, but this laptop could not reach its own")
+            print("Wi-Fi IP. On Windows this usually means the firewall rule or")
+            print("the network profile (set Wi-Fi to Private); see guide above.")
+        else:
+            print("Server process started but the self-test failed; see errors above.")
+        return proc.wait()
     except KeyboardInterrupt:
-        print("\nServer stopped.")
+        print("\nStopping server ...")
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
         return 0
 
 

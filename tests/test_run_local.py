@@ -43,3 +43,38 @@ def test_virtual_interface_markers():
     for name in ("VirtualBox Host-Only", "vEthernet (WSL)", "WireGuard Tunnel"):
         assert run_local.is_virtual_interface(name)
     assert not run_local.is_virtual_interface("Wi-Fi")
+
+
+USER_IPCONFIG = """
+Windows IP Configuration
+
+Ethernet adapter Ethernet:
+
+   Media State . . . . . . . . . . . : Media disconnected
+
+Ethernet adapter VMware Network Adapter VMnet8:
+
+   IPv4 Address. . . . . . . . . . . : 192.168.246.1
+   Subnet Mask . . . . . . . . . . . : 255.255.255.0
+   Default Gateway . . . . . . . . . :
+
+Wireless LAN adapter Wi-Fi:
+
+   IPv4 Address. . . . . . . . . . . : 192.168.2.240
+   Subnet Mask . . . . . . . . . . . : 255.255.255.0
+   Default Gateway . . . . . . . . . : 192.168.2.1
+"""
+
+
+def test_user_ipconfig_primary_is_wifi_not_vmware():
+    found = run_local.parse_ipconfig(USER_IPCONFIG)
+    assert [(i.interface, i.ip) for i in found] == [
+        ("VMware Network Adapter VMnet8", "192.168.246.1"),
+        ("Wi-Fi", "192.168.2.240"),
+    ]
+    ranked = sorted(found, key=run_local._rank)
+    primary = run_local.primary_address(ranked)
+    assert primary.interface == "Wi-Fi"
+    assert primary.ip == "192.168.2.240"
+    assert primary.gateway == "192.168.2.1"
+    assert primary.network == "192.168.2.0/24"
