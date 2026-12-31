@@ -6,3 +6,7 @@ __pycache__/
 !captures/*.pcap
 .env
 *.pem
+
+# Local self-signed TLS for run-local scripts
+cert.pem
+key.pem
