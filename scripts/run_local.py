@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""اجرای لوکال Meet-P روی شبکهٔ محلی (اکسس‌پوینت یا هات‌اسپات).
+"""Run Meet-P locally on a LAN (access point or hotspot).
 
-- اگر cert.pem و key.pem نباشند، گواهی خودامضا می‌سازد
-  (اول با openssl، وگرنه با کتابخانهٔ cryptography).
-- IPهای محلی دستگاه و لینک‌های https://IP:8765 را چاپ می‌کند.
-- سرور را با TLS اجرا می‌کند تا دوربین و میکروفون مرورگر کار کنند.
+- Creates a self-signed certificate (cert.pem and key.pem) if missing,
+  using openssl first and the cryptography library as a fallback.
+- Prints the machine's local IPs and the https://IP:8765 links.
+- Starts the server over TLS so browser camera and microphone work.
 
-استفاده:
-    python scripts/run_local.py           اجرای سرور
-    python scripts/run_local.py --check   فقط ساخت گواهی و چاپ لینک‌ها
+Usage:
+    python scripts/run_local.py           start the server
+    python scripts/run_local.py --check   only create the cert and print links
 """
 
 from __future__ import annotations
@@ -27,9 +27,9 @@ PORT = int(os.getenv("MEETP_PORT", "8765"))
 
 
 def local_ips() -> list[str]:
-    """IPهای IPv4 محلی (غیر loopback) این دستگاه."""
+    """Local (non-loopback) IPv4 addresses of this machine."""
     ips: set[str] = set()
-    # روش UDP: بدون ارسال واقعی، IP رابط خروجی را می‌دهد.
+    # UDP trick: reveals the outgoing interface IP without sending anything.
     for target in ("8.8.8.8", "192.168.1.1", "10.0.0.1"):
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
@@ -57,7 +57,7 @@ def make_cert_openssl(ips: list[str]) -> bool:
         "-keyout", str(KEY), "-out", str(CERT),
         "-days", "30", "-nodes", "-subj", "/CN=meetp-local",
     ]
-    # opensslهای جدید -addext دارند؛ اگر نبود، بدون SAN دوباره تلاش کن.
+    # Newer openssl supports -addext; retry without SAN if it fails.
     for cmd in (base + ["-addext", f"subjectAltName={san}"], base):
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True)
@@ -107,17 +107,17 @@ def make_cert_cryptography(ips: list[str]) -> bool:
 
 def ensure_cert(ips: list[str]) -> bool:
     if CERT.exists() and KEY.exists():
-        print("گواهی موجود است: cert.pem و key.pem")
+        print("Certificate already exists: cert.pem and key.pem")
         return True
-    print("در حال ساخت گواهی خودامضا (cert.pem و key.pem) ...")
+    print("Creating a self-signed certificate (cert.pem and key.pem) ...")
     if make_cert_openssl(ips) or make_cert_cryptography(ips):
-        print("گواهی ساخته شد.")
+        print("Certificate created.")
         return True
     print(
-        "خطا: نه openssl پیدا شد و نه کتابخانهٔ cryptography.\n"
-        "یکی از این‌ها را نصب کن و دوباره اجرا کن:\n"
+        "Error: neither openssl nor the cryptography library was found.\n"
+        "Install one of them and run again:\n"
         "  pip install cryptography\n"
-        "یا OpenSSL را از https://slproweb.com/products/Win32OpenSSL.html نصب کن.",
+        "or install OpenSSL from https://slproweb.com/products/Win32OpenSSL.html.",
         file=sys.stderr,
     )
     return False
@@ -126,19 +126,19 @@ def ensure_cert(ips: list[str]) -> bool:
 def print_guide(ips: list[str]) -> None:
     print()
     print("=" * 60)
-    print("Meet-P لوکال آماده است.")
-    print("بچه‌ها به همان وای‌فای (اکسس‌پوینت یا هات‌اسپات تو) وصل شوند")
-    print("و یکی از این لینک‌ها را در مرورگر باز کنند:")
+    print("Meet-P local server is ready.")
+    print("Everyone should join the same Wi-Fi (your access point or hotspot)")
+    print("and open one of these links in their browser:")
     for ip in ips:
         print(f"    https://{ip}:{PORT}")
-    print(f"    https://localhost:{PORT}   (فقط روی همین لپ‌تاپ)")
+    print(f"    https://localhost:{PORT}   (only on this laptop)")
     if not ips:
-        print("    (IP محلی پیدا نشد؛ به وای‌فای وصل شو و دوباره اجرا کن)")
+        print("    (No local IP found; join a Wi-Fi network and run again)")
     print()
-    print("مرورگر هشدار گواهی می‌دهد؛ روی Advanced و بعد Proceed بزنند")
-    print("تا صفحه باز شود و دوربین و میکروفون کار کنند.")
-    print("کد اتاق را بلند اعلام کن تا همه وارد یک اتاق شوند.")
-    print("برای توقف سرور: Ctrl+C")
+    print("The browser will show a certificate warning; click Advanced, then Proceed")
+    print("so the page opens and camera and microphone work.")
+    print("Announce the room code out loud so everyone joins the same room.")
+    print("To stop the server: Ctrl+C")
     print("=" * 60)
     print()
 
@@ -149,19 +149,19 @@ def ensure_dependencies() -> bool:
         return True
     except ImportError:
         pass
-    print("کتابخانهٔ websockets نیست؛ در حال نصب از requirements.txt ...")
+    print("The websockets library is missing; installing from requirements.txt ...")
     proc = subprocess.run(
         [sys.executable, "-m", "pip", "install", "-r", str(ROOT / "requirements.txt")]
     )
     if proc.returncode == 0:
         return True
-    # پایتون سیستم ممکن است نصب مستقیم را منع کند (PEP 668)؛
-    # محیط مجازی بساز، آنجا نصب کن و اسکریپت را با همان پایتون ادامه بده.
+    # The system Python may block direct installs (PEP 668);
+    # create a virtualenv, install there, and re-run with that Python.
     if os.getenv("MEETP_LOCAL_REEXEC"):
         return False
     venv_python = ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     if not venv_python.exists():
-        print("در حال ساخت محیط مجازی .venv ...")
+        print("Creating the .venv virtual environment ...")
         if subprocess.run([sys.executable, "-m", "venv", str(ROOT / ".venv")]).returncode != 0:
             return False
     proc = subprocess.run(
@@ -171,7 +171,7 @@ def ensure_dependencies() -> bool:
         return False
     env = dict(os.environ, MEETP_LOCAL_REEXEC="1")
     os.execve(str(venv_python), [str(venv_python), str(Path(__file__).resolve()), *sys.argv[1:]], env)
-    return True  # pragma: no cover - execve جایگزین فرایند می‌شود
+    return True  # pragma: no cover - execve replaces this process
 
 
 def main() -> int:
@@ -185,10 +185,10 @@ def main() -> int:
         return 1
     print_guide(ips)
     if "--check" in sys.argv:
-        print("بررسی تمام شد؛ سرور اجرا نشد (--check).")
+        print("Check finished; the server was not started (--check).")
         return 0
     if not ensure_dependencies():
-        print("خطا: نصب وابستگی‌ها ناموفق بود؛ اینترنت یا pip را چک کن.", file=sys.stderr)
+        print("Error: installing dependencies failed; check your internet connection or pip.", file=sys.stderr)
         return 1
     env = dict(os.environ)
     env["MEETP_TLS_CERT"] = str(CERT)
@@ -199,7 +199,7 @@ def main() -> int:
         proc = subprocess.run([sys.executable, "-m", "meetp.server"], env=env, cwd=ROOT)
         return proc.returncode
     except KeyboardInterrupt:
-        print("\nسرور متوقف شد.")
+        print("\nServer stopped.")
         return 0
 
 

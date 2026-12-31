@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# اجرای لوکال Meet-P روی شبکهٔ محلی (اکسس‌پوینت یا هات‌اسپات)
+# Run Meet-P locally on a LAN (access point or hotspot)
 set -e
 cd "$(dirname "$0")"
 if [ -x ".venv/bin/python" ]; then

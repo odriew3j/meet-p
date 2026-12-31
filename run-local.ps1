@@ -1,4 +1,4 @@
-# اجرای لوکال Meet-P روی شبکهٔ محلی (اکسس‌پوینت یا هات‌اسپات)
+# Run Meet-P locally on a LAN (access point or hotspot)
 Set-Location $PSScriptRoot
 if (Test-Path ".venv\Scripts\python.exe") {
     & ".venv\Scripts\python.exe" scripts\run_local.py @args
