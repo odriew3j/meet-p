@@ -46,6 +46,10 @@ class InterfaceAddress:
         return is_virtual_interface(self.interface)
 
     @property
+    def is_tethering(self) -> bool:
+        return is_tethering_interface(self.interface)
+
+    @property
     def is_wifi(self) -> bool:
         name = self.interface.lower()
         return any(w in name for w in ("wi-fi", "wifi", "wlan", "wireless", "wlp"))
@@ -62,8 +66,11 @@ class InterfaceAddress:
     @property
     def note(self) -> str:
         notes = []
-        if self.is_virtual:
-            notes.append("virtual/VPN - NOT reachable from the phone")
+        if self.is_tethering:
+            notes.append("phone tethering - only YOUR phone is on this network, "
+                         "classmates cannot reach it")
+        elif self.is_virtual:
+            notes.append("virtual/VPN - NOT reachable from classmates' phones")
         if self.ip.endswith(".1"):
             notes.append("often the gateway/hotspot itself, not this laptop")
         return "; ".join(notes)
@@ -75,13 +82,27 @@ VIRTUAL_MARKERS = (
     "wsl", "zerotier", "hamachi", "nordlynx", "proton", "anyconnect",
     "fortinet", "globalprotect", "checkpoint", "sonicwall", "loopback",
     "bluetooth", "virtual adapter", "virtual ethernet", "host-only",
-    "pdanet", "local area connection*",
+    "local area connection*",
 )
+
+# Phone-tethering adapters: the laptop is a client of YOUR phone only.
+# Classmates are not on this network, so it can never be the primary link.
+TETHERING_MARKERS = (
+    "pdanet", "easytether", "tether", "remote ndis", "rndis",
+    "apple mobile device", "iphone usb", "samsung mobile", "android usb",
+    "mobile broadband", "wwan", "cellular",
+)
+
+
+def is_tethering_interface(name: str) -> bool:
+    lowered = name.lower()
+    return any(marker in lowered for marker in TETHERING_MARKERS)
 
 
 def is_virtual_interface(name: str) -> bool:
     lowered = name.lower()
-    return any(marker in lowered for marker in VIRTUAL_MARKERS)
+    return (any(marker in lowered for marker in VIRTUAL_MARKERS)
+            or is_tethering_interface(name))
 
 
 def _valid_ipv4(ip: str) -> bool:
@@ -231,7 +252,9 @@ def primary_address(addresses: list[InterfaceAddress]) -> InterfaceAddress | Non
     for item in addresses:
         if not item.is_virtual and not item.ip.endswith(".1"):
             return item
-    return addresses[0] if addresses else None
+    # Only virtual/tethering adapters (e.g. PdaNet, VMware): classmates
+    # cannot reach any of them, so there is no usable primary link.
+    return None
 
 
 def local_ips() -> list[str]:
@@ -435,8 +458,23 @@ def print_guide(addresses: list[InterfaceAddress],
     print()
     print("=" * 72)
     if primary is None:
-        print("No active Wi-Fi/Ethernet IP found. Join the access point or")
-        print("hotspot first, then run this again.")
+        print("WARNING: no usable Wi-Fi/Ethernet network for classmates.")
+        if addresses:
+            print("Only these adapters are active, and classmates cannot")
+            print("reach any of them:")
+            for item in addresses:
+                suffix = f"   [{item.note}]" if item.note else ""
+                print(f"    {item.interface}: {item.ip}{suffix}")
+            if any(a.is_tethering for a in addresses):
+                print()
+                print("PdaNet/tethering is YOUR phone's private network:")
+                print("only your phone and this laptop are on it, so the")
+                print("class cannot join through it.")
+        print()
+        print("Connect this laptop to the classroom access point Wi-Fi")
+        print("(the same SSID everyone else will join), then run")
+        print("run-local.bat again. Or turn on Windows Mobile Hotspot")
+        print("on this laptop, connect everyone to it, and re-run.")
         print("=" * 72)
         return
     print("Meet-P local server")

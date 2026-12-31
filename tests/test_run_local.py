@@ -78,3 +78,49 @@ def test_user_ipconfig_primary_is_wifi_not_vmware():
     assert primary.ip == "192.168.2.240"
     assert primary.gateway == "192.168.2.1"
     assert primary.network == "192.168.2.0/24"
+
+
+PDANET_IPCONFIG = """
+Windows IP Configuration
+
+Ethernet adapter PdaNet Broadband Connection:
+
+   IPv4 Address. . . . . . . . . . . : 10.1.19.2
+   Subnet Mask . . . . . . . . . . . : 255.255.255.0
+   Default Gateway . . . . . . . . . : 10.1.19.1
+
+Ethernet adapter VMware Network Adapter VMnet8:
+
+   IPv4 Address. . . . . . . . . . . : 192.168.246.1
+   Subnet Mask . . . . . . . . . . . : 255.255.255.0
+
+Wireless LAN adapter Wi-Fi:
+
+   IPv4 Address. . . . . . . . . . . : 192.168.2.240
+   Subnet Mask . . . . . . . . . . . : 255.255.255.0
+   Default Gateway . . . . . . . . . : 192.168.2.1
+"""
+
+
+def test_pdanet_never_primary_when_wifi_present():
+    found = run_local.parse_ipconfig(PDANET_IPCONFIG)
+    pdanet = next(i for i in found if "PdaNet" in i.interface)
+    assert pdanet.is_tethering and pdanet.is_virtual
+    assert "tethering" in pdanet.note
+    ranked = sorted(found, key=run_local._rank)
+    primary = run_local.primary_address(ranked)
+    assert primary.interface == "Wi-Fi"
+    assert primary.ip == "192.168.2.240"
+
+
+def test_only_pdanet_and_vmware_means_no_primary(capsys):
+    output = PDANET_IPCONFIG.split("Wireless LAN adapter Wi-Fi:")[0]
+    found = run_local.parse_ipconfig(output)
+    ranked = sorted(found, key=run_local._rank)
+    assert run_local.primary_address(ranked) is None
+    run_local.print_guide(ranked, None)
+    text = capsys.readouterr().out
+    assert "WARNING" in text
+    assert "PdaNet" in text
+    assert "access point" in text
+    assert "GIVE THIS LINK" not in text
