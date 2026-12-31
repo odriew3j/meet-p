@@ -6,6 +6,8 @@
 <title>Meet-P — جلسه آنلاین ODView</title>
 <meta name="description" content="Meet-P: اتاق‌های گفت‌وگوی زنده روی بستر WebSocket — محصول ODView">
 <meta name="theme-color" content="#0a0a1f">
+<link rel="alternate" hreflang="fa" href="https://meet.odview.ir/fa">
+<link rel="alternate" hreflang="en" href="https://meet.odview.ir/en">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%233b2ff0'/%3E%3Ctext x='32' y='44' font-family='Arial' font-size='34' font-weight='700' fill='white' text-anchor='middle'%3Ed%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css">
 <script>
@@ -14,7 +16,11 @@
   var t = localStorage.getItem("meetp-theme");
   if (!t) t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
   document.documentElement.dataset.theme = t;
-  var l = localStorage.getItem("meetp-lang") || "fa";
+  /* /en and /fa in the URL win over the saved language. */
+  var seg = location.pathname.split("/")[1];
+  var l = (seg === "en" || seg === "fa") ? seg
+        : (localStorage.getItem("meetp-lang") || "fa");
+  if (seg === "en" || seg === "fa") localStorage.setItem("meetp-lang", l);
   document.documentElement.lang = l;
   document.documentElement.dir = l === "fa" ? "rtl" : "ltr";
 })();
@@ -629,12 +635,18 @@ function applyLang() {
   for (const name of tiles.keys()) paint(name);
   if (joined) $("leaveBody").textContent = t().leaveBody(roomCode);
 }
-function toggleLang() {
-  lang = lang === "fa" ? "en" : "fa";
+function setLang(next, push) {
+  lang = next;
   localStorage.setItem("meetp-lang", lang);
+  if (push) history.pushState(null, "", `/${lang}${location.search}${location.hash}`);
   document.querySelectorAll("[data-chip] svg,[data-icon] svg").forEach(s => s.remove());
   applyLang();
 }
+function toggleLang() { setLang(lang === "fa" ? "en" : "fa", true); }
+addEventListener("popstate", () => {
+  const seg = location.pathname.split("/")[1];
+  if ((seg === "en" || seg === "fa") && seg !== lang) setLang(seg, false);
+});
 $("themeBtn").onclick = $("themeBtn2").onclick = toggleTheme;
 $("langBtn").onclick = $("langBtn2").onclick = toggleLang;
 
@@ -905,7 +917,7 @@ function onText(m) {
     const mine = tiles.get(me); if (mine) { mine.mic = mic; mine.cam = cam; paint(me); }
     setSharer(m.sharer); sendState(); updateGrid(); paintControls();
     $("leaveBody").textContent = t().leaveBody(roomCode);
-    history.replaceState(null, "", `?room=${roomCode}`);
+    history.replaceState(null, "", `${location.pathname}?room=${roomCode}`);
     if (firstJoin && m.members.length === 1) toast(t().roomReady);
   } else if (m.type === "member_joined") {
     paint(m.name); updateGrid(); if (m.name !== me) sysLine(t().joinedRoom(m.name)); sendState();
@@ -976,7 +988,7 @@ async function copyText(text, doneText) {
 }
 $("copyCode").onclick = () => copyText(roomCode, t().copiedCode(roomCode));
 $("invite").onclick = async () => {
-  const link = `${location.origin}/?room=${roomCode}`;
+  const link = `${location.origin}/${lang}?room=${roomCode}`;
   if (navigator.share) {
     try { await navigator.share({ title: "Meet-P", text: t().invite, url: link }); return; }
     catch (e) { if (e.name === "AbortError") return; }
